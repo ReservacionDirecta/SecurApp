@@ -251,6 +251,37 @@ export async function getAdminDashboardData() {
 
 // --- ACCIONES ADICIONALES ---
 
+// Obtener turno activo del guardia actual
+export async function getActiveShiftAction(userId: string) {
+  try {
+    const shift = await db.shift.findFirst({
+      where: { userId, status: 'ACTIVE' },
+      include: { patrolLogs: { orderBy: { scannedAt: 'desc' }, take: 1 } },
+    });
+    return { success: true, shift };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al obtener turno activo', shift: null };
+  }
+}
+
+// Iniciar turno explícitamente (sin escanear QR)
+export async function startShiftAction(userId: string) {
+  try {
+    const user = await getUserById(userId);
+    // Verificar si ya hay turno activo
+    const existing = await db.shift.findFirst({ where: { userId: user.id, status: 'ACTIVE' } });
+    if (existing) {
+      return { success: false, error: 'Ya tienes un turno activo', shift: existing };
+    }
+    const shift = await db.shift.create({ data: { userId: user.id, status: 'ACTIVE' } });
+    revalidatePath('/admin');
+    revalidatePath('/guard');
+    return { success: true, shift };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al iniciar turno' };
+  }
+}
+
 // Finalizar turno activo del guardia
 export async function endShiftAction(userId: string) {
   try {

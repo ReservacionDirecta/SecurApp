@@ -3,7 +3,7 @@
 import { useState, useTransition, useEffect, useCallback } from 'react';
 import QRScanner from '@/components/QRScanner';
 import SignaturePad from '@/components/SignaturePad';
-import { logPatrolScanAction, createIncidentAction, logAssetTransferAction, getCurrentUserAction, logoutAction, endShiftAction } from '@/app/actions';
+import { logPatrolScanAction, createIncidentAction, logAssetTransferAction, getCurrentUserAction, logoutAction, endShiftAction, getActiveShiftAction, startShiftAction } from '@/app/actions';
 import { useRouter } from 'next/navigation';
 import { Shield, QrCode, PenTool, AlertTriangle, CheckCircle, MapPin, Loader2, PackageCheck, Camera, LogOut } from 'lucide-react';
 
@@ -27,7 +27,7 @@ export default function GuardDashboard() {
   const [transferType, setTransferType] = useState<'CHECK_OUT' | 'CHECK_IN'>('CHECK_OUT');
 
   // Turno activo
-  const [activeShift, setActiveShift] = useState<{ id: string; startTime: string } | null>(null);
+  const [activeShift, setActiveShift] = useState<{ id: string; startTime: Date | string } | null>(null);
 
   // Fetch current user on mount
   useEffect(() => {
@@ -48,9 +48,13 @@ export default function GuardDashboard() {
   // Fetch active shift on mount and after scan
   useEffect(() => {
     if (!currentUser) return;
-    // We'll detect active shift from the first patrol scan (auto-created by logPatrolScanAction)
-    // For now, we check if there's an active shift via a simple indicator
-    // The shift gets created on first QR scan
+    const fetchActiveShift = async () => {
+      const r = await getActiveShiftAction(currentUser.id);
+      if (r.success && r.shift) {
+        setActiveShift({ id: r.shift.id, startTime: r.shift.startTime });
+      }
+    };
+    fetchActiveShift();
   }, [currentUser]);
 
   // Logout handler
@@ -68,6 +72,18 @@ export default function GuardDashboard() {
       setStatusMessage({ text: 'Turno finalizado correctamente.', type: 'success' });
     } else {
       setStatusMessage({ text: r.error || 'Error al finalizar turno', type: 'error' });
+    }
+  };
+
+  // Start shift handler
+  const handleStartShift = async () => {
+    if (!currentUser) return;
+    const r = await startShiftAction(currentUser.id);
+    if (r.success && r.shift) {
+      setActiveShift({ id: r.shift.id, startTime: r.shift.startTime });
+      setStatusMessage({ text: 'Turno iniciado correctamente.', type: 'success' });
+    } else {
+      setStatusMessage({ text: r.error || 'Error al iniciar turno', type: 'error' });
     }
   };
 
@@ -205,20 +221,29 @@ export default function GuardDashboard() {
           <span className="font-bold text-lg tracking-wide text-white">SecurApp</span>
         </div>
         <div className="flex items-center gap-3">
-          {activeShift && (
+          {activeShift ? (
             <span className="bg-green-500/10 text-green-400 text-xs px-2.5 py-1 rounded-full border border-green-500/20 font-medium animate-pulse">
               Turno Activo
             </span>
+          ) : (
+            <button
+              onClick={handleStartShift}
+              className="text-xs bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded-lg font-medium transition"
+            >
+              Iniciar Turno
+            </button>
           )}
           <span className="bg-emerald-500/10 text-emerald-400 text-xs px-2.5 py-1 rounded-full border border-emerald-500/20 font-medium">
             {currentUser.name} ({currentUser.role})
           </span>
-          <button
-            onClick={handleEndShift}
-            className="text-xs bg-slate-800 hover:bg-slate-700 text-sky-400 px-3 py-1.5 rounded-lg border border-slate-700 font-medium transition"
-          >
-            Fin Turno
-          </button>
+          {activeShift && (
+            <button
+              onClick={handleEndShift}
+              className="text-xs bg-slate-800 hover:bg-slate-700 text-sky-400 px-3 py-1.5 rounded-lg border border-slate-700 font-medium transition"
+            >
+              Fin Turno
+            </button>
+          )}
           <button
             onClick={handleLogout}
             className="text-xs bg-slate-800 hover:bg-red-900/50 text-red-400 px-3 py-1.5 rounded-lg border border-slate-700 font-medium transition"
