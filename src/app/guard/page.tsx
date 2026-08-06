@@ -5,7 +5,7 @@ import QRScanner from '@/components/QRScanner';
 import SignaturePad from '@/components/SignaturePad';
 import { logPatrolScanAction, createIncidentAction, logAssetTransferAction, getCurrentUserAction, logoutAction, endShiftAction, getActiveShiftAction, startShiftAction } from '@/app/actions';
 import { useRouter } from 'next/navigation';
-import { Shield, QrCode, PenTool, AlertTriangle, CheckCircle, MapPin, Loader2, PackageCheck, Camera, LogOut } from 'lucide-react';
+import { Shield, QrCode, PenTool, AlertTriangle, CheckCircle, MapPin, Loader2, PackageCheck, Camera, LogOut, Play, Square } from 'lucide-react';
 
 export default function GuardDashboard() {
   const router = useRouter();
@@ -69,7 +69,7 @@ export default function GuardDashboard() {
     const r = await endShiftAction(currentUser.id);
     if (r.success) {
       setActiveShift(null);
-      setStatusMessage({ text: 'Turno finalizado correctamente.', type: 'success' });
+      setStatusMessage({ text: 'Turno finalizado.', type: 'success' });
     } else {
       setStatusMessage({ text: r.error || 'Error al finalizar turno', type: 'error' });
     }
@@ -81,13 +81,13 @@ export default function GuardDashboard() {
     const r = await startShiftAction(currentUser.id);
     if (r.success && r.shift) {
       setActiveShift({ id: r.shift.id, startTime: r.shift.startTime });
-      setStatusMessage({ text: 'Turno iniciado correctamente.', type: 'success' });
+      setStatusMessage({ text: 'Turno iniciado.', type: 'success' });
     } else {
       setStatusMessage({ text: r.error || 'Error al iniciar turno', type: 'error' });
     }
   };
 
-  // Función robusta para capturar GPS
+  // Función para capturar GPS
   const captureGPS = useCallback((silent = false) => {
     if (typeof window !== 'undefined' && 'geolocation' in navigator) {
       navigator.geolocation.getCurrentPosition(
@@ -96,7 +96,6 @@ export default function GuardDashboard() {
           if (!silent) setStatusMessage({ text: 'GPS actualizado.', type: 'success' });
         },
         (err) => {
-          // Fallback a coordenadas por defecto si no hay señal o permiso
           setLocation((prev) => prev || { lat: 19.4326, lng: -99.1332 });
           if (!silent) setStatusMessage({ text: `GPS: ${err.message}`, type: 'error' });
         },
@@ -107,7 +106,6 @@ export default function GuardDashboard() {
     }
   }, []);
 
-  // Captura automática de GPS al montar la vista / refrescar la web
   useEffect(() => {
     captureGPS(true);
   }, [captureGPS]);
@@ -138,8 +136,7 @@ export default function GuardDashboard() {
 
     setIsPending(false);
     if (res.success) {
-      setStatusMessage({ text: `Rondín registrado: ${res.checkpointName}`, type: 'success' });
-      // Set active shift indicator (shift was created/exists)
+      setStatusMessage({ text: `Escaneo exitoso: ${res.checkpointName}`, type: 'success' });
       if (res.log?.shiftId) {
         setActiveShift({ id: res.log.shiftId, startTime: new Date().toISOString() });
       }
@@ -160,7 +157,7 @@ export default function GuardDashboard() {
 
     setIsPending(false);
     if (res.success) {
-      setStatusMessage({ text: `Entrega de ${assetSerial} registrada con firma.`, type: 'success' });
+      setStatusMessage({ text: `Equipo ${assetSerial} registrado con firma.`, type: 'success' });
     } else {
       setStatusMessage({ text: `Error: ${res.error}`, type: 'error' });
     }
@@ -184,7 +181,7 @@ export default function GuardDashboard() {
 
     setIsPending(false);
     if (res.success) {
-      setStatusMessage({ text: 'Incidencia con evidencia foto enviada a dirección.', type: 'success' });
+      setStatusMessage({ text: 'Incidencia enviada.', type: 'success' });
       setIncidentTitle('');
       setIncidentDesc('');
       setPhotoPreview(null);
@@ -195,10 +192,10 @@ export default function GuardDashboard() {
 
   if (isLoadingUser) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
-        <div className="text-slate-100 flex items-center gap-2">
-          <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
-          <span>Cargando sesión...</span>
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
+        <div className="text-slate-100 flex items-center gap-2 text-xs">
+          <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+          <span>Cargando datos...</span>
         </div>
       </div>
     );
@@ -207,57 +204,62 @@ export default function GuardDashboard() {
   if (!currentUser) {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
-        <div className="text-slate-100 text-center">Sesión no válida. Redirigiendo al inicio de sesión...</div>
+        <div className="text-slate-100 text-center text-xs">Sesión no válida. Redirigiendo...</div>
       </div>
     );
   }
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
-      {/* Header Mobile */}
-      <header className="px-5 py-4 bg-slate-900 border-b border-slate-800 flex justify-between items-center sticky top-0 z-50 shadow-md">
-        <div className="flex items-center gap-2">
-          <Shield className="w-6 h-6 text-emerald-400" />
-          <span className="font-bold text-lg tracking-wide text-white">SecurApp</span>
+      {/* Header Compacto y Ultra-Responsive */}
+      <header className="px-3 py-2.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between sticky top-0 z-50 shadow-md">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Shield className="w-5 h-5 text-emerald-400 flex-shrink-0" />
+          <span className="font-bold text-base tracking-tight text-white truncate">SecurApp</span>
         </div>
-        <div className="flex items-center gap-3">
+
+        {/* Acciones de Guardia Compactas */}
+        <div className="flex items-center gap-1.5 flex-shrink-0">
+          <span className="hidden sm:inline bg-emerald-500/10 text-emerald-400 text-[11px] px-2 py-0.5 rounded-full border border-emerald-500/20 font-medium truncate max-w-[130px]">
+            {currentUser.name}
+          </span>
+
           {activeShift ? (
-            <span className="bg-green-500/10 text-green-400 text-xs px-2.5 py-1 rounded-full border border-green-500/20 font-medium animate-pulse">
-              Turno Activo
-            </span>
+            <button
+              onClick={handleEndShift}
+              className="text-[11px] bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 px-2 py-1 rounded-lg font-medium transition flex items-center gap-1"
+              title="Finalizar Turno"
+            >
+              <Square className="w-3 h-3 fill-current" />
+              <span className="hidden xs:inline">Fin Turno</span>
+            </button>
           ) : (
             <button
               onClick={handleStartShift}
-              className="text-xs bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded-lg font-medium transition"
+              className="text-[11px] bg-emerald-600 hover:bg-emerald-500 text-white px-2.5 py-1 rounded-lg font-semibold transition flex items-center gap-1 shadow-sm"
+              title="Iniciar Turno"
             >
-              Iniciar Turno
+              <Play className="w-3 h-3 fill-current" />
+              <span>Iniciar</span>
             </button>
           )}
-          <span className="bg-emerald-500/10 text-emerald-400 text-xs px-2.5 py-1 rounded-full border border-emerald-500/20 font-medium">
-            {currentUser.name} ({currentUser.role})
-          </span>
-          {activeShift && (
-            <button
-              onClick={handleEndShift}
-              className="text-xs bg-slate-800 hover:bg-slate-700 text-sky-400 px-3 py-1.5 rounded-lg border border-slate-700 font-medium transition"
-            >
-              Fin Turno
-            </button>
-          )}
+
           <button
             onClick={handleLogout}
-            className="text-xs bg-slate-800 hover:bg-red-900/50 text-red-400 px-3 py-1.5 rounded-lg border border-slate-700 font-medium transition"
+            className="text-[11px] bg-slate-800 hover:bg-red-950/60 text-slate-300 hover:text-red-400 p-1.5 xs:px-2 py-1 rounded-lg border border-slate-700 font-medium transition flex items-center gap-1"
+            title="Cerrar Sesión"
           >
-            <LogOut className="w-3 h-3 inline mr-1" />Salir
+            <LogOut className="w-3.5 h-3.5 text-red-400" />
+            <span className="hidden sm:inline">Salir</span>
           </button>
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 p-4 max-w-md mx-auto w-full flex flex-col gap-4">
+      {/* Main Content Compacto */}
+      <main className="flex-1 p-2.5 sm:p-4 max-w-md mx-auto w-full flex flex-col gap-3">
         {statusMessage && (
           <div
-            className={`p-3.5 rounded-xl border text-xs sm:text-sm font-medium flex items-center justify-between transition shadow-md ${
+            className={`p-2.5 rounded-xl border text-xs font-medium flex items-center justify-between transition shadow-md ${
               statusMessage.type === 'success'
                 ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
                 : 'bg-red-500/10 border-red-500/30 text-red-400'
@@ -270,75 +272,76 @@ export default function GuardDashboard() {
           </div>
         )}
 
-        {/* GPS Status Card */}
-        <div className="p-3.5 bg-slate-900 rounded-xl border border-slate-800 flex justify-between items-center shadow-sm">
-          <div className="flex items-center gap-3">
-            <MapPin className="w-5 h-5 text-sky-400 flex-shrink-0 animate-pulse" />
-            <div>
-              <p className="text-xs text-slate-400 font-medium">Ubicación GPS Guardia (Auto)</p>
-              <p className="text-xs font-semibold text-slate-200 mt-0.5">
-                {location ? `${location.lat.toFixed(4)}, ${location.lng.toFixed(4)}` : 'Obteniendo GPS...'}
+        {/* GPS Status Card Compacta */}
+        <div className="p-2.5 bg-slate-900 rounded-xl border border-slate-800 flex justify-between items-center shadow-sm">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <MapPin className="w-4 h-4 text-sky-400 flex-shrink-0 animate-pulse" />
+            <div className="min-w-0">
+              <p className="text-[10px] text-slate-400 font-medium uppercase tracking-wider">GPS Guardia</p>
+              <p className="text-xs font-semibold text-slate-200 truncate">
+                {location ? `${location.lat.toFixed(4)}, ${location.lng.toFixed(4)}` : 'Buscando señal...'}
               </p>
             </div>
           </div>
           <button
             onClick={() => captureGPS(false)}
-            className="text-xs bg-slate-800 hover:bg-slate-700 text-sky-400 px-3 py-1.5 rounded-lg border border-slate-700 font-medium transition"
+            className="text-[11px] bg-slate-800 hover:bg-slate-700 text-sky-400 px-2.5 py-1 rounded-lg border border-slate-700 font-medium transition flex-shrink-0 ml-2"
           >
             GPS
           </button>
         </div>
 
-        {/* Navigation Tabs */}
-        <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-900 rounded-xl border border-slate-800 shadow-inner">
+        {/* Dynamic Tabs Navigation Compacta */}
+        <div className="grid grid-cols-3 gap-1 p-1 bg-slate-900 rounded-xl border border-slate-800 shadow-inner">
           <button
             onClick={() => setActiveTab('patrol')}
-            className={`py-2.5 rounded-lg text-xs font-semibold flex flex-col items-center gap-1 transition ${
+            className={`py-2 rounded-lg text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-1 transition ${
               activeTab === 'patrol' ? 'bg-emerald-600 text-white shadow' : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <QrCode className="w-4 h-4" />
-            Rondín
+            <QrCode className="w-3.5 h-3.5" />
+            <span>Rondín</span>
           </button>
           <button
             onClick={() => setActiveTab('signature')}
-            className={`py-2.5 rounded-lg text-xs font-semibold flex flex-col items-center gap-1 transition ${
+            className={`py-2 rounded-lg text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-1 transition ${
               activeTab === 'signature' ? 'bg-emerald-600 text-white shadow' : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <PenTool className="w-4 h-4" />
-            Entrega
+            <PenTool className="w-3.5 h-3.5" />
+            <span>Equipo</span>
           </button>
           <button
             onClick={() => setActiveTab('incident')}
-            className={`py-2.5 rounded-lg text-xs font-semibold flex flex-col items-center gap-1 transition ${
+            className={`py-2 rounded-lg text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-1 transition ${
               activeTab === 'incident' ? 'bg-emerald-600 text-white shadow' : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <AlertTriangle className="w-4 h-4" />
-            Incidente
+            <AlertTriangle className="w-3.5 h-3.5" />
+            <span>Incidente</span>
           </button>
         </div>
 
-        {/* Dynamic Views */}
+        {/* Dynamic Views Compactas */}
         <div className="flex-1">
           {activeTab === 'patrol' && (
-            <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-3">
               <QRScanner onScanSuccess={handleQRScan} />
             </div>
           )}
+
           {activeTab === 'signature' && (
-            <div className="flex flex-col gap-4 bg-slate-900 p-4 rounded-2xl border border-slate-800">
-              <div className="flex items-center gap-2 text-slate-200 font-semibold text-sm">
+            <div className="flex flex-col gap-3 bg-slate-900 p-3.5 rounded-2xl border border-slate-800">
+              <div className="flex items-center gap-2 text-slate-200 font-semibold text-xs">
                 <PackageCheck className="w-4 h-4 text-emerald-400" />
-                <span>Control de Activo / Equipo</span>
+                <span>Control de Equipo y Firma</span>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="text"
                   value={assetSerial}
                   onChange={(e) => setAssetSerial(e.target.value)}
-                  placeholder="Código/Serie de Activo"
+                  placeholder="Serie de Activo"
                   className="flex-1 bg-slate-800 border border-slate-700 rounded-lg p-2 text-xs text-white focus:outline-none focus:border-emerald-500"
                 />
                 <select
@@ -346,32 +349,33 @@ export default function GuardDashboard() {
                   onChange={(e) => setTransferType(e.target.value as any)}
                   className="bg-slate-800 border border-slate-700 rounded-lg p-2 text-xs text-white focus:outline-none"
                 >
-                  <option value="CHECK_OUT">Entrega</option>
-                  <option value="CHECK_IN">Recepción</option>
+                  <option value="CHECK_OUT">Retirar</option>
+                  <option value="CHECK_IN">Devolver</option>
                 </select>
               </div>
 
               <SignaturePad onSave={handleSignatureSave} />
             </div>
           )}
+
           {activeTab === 'incident' && (
-            <form onSubmit={handleIncidentSubmit} className="p-4 bg-slate-900 rounded-2xl border border-slate-800 flex flex-col gap-3">
-              <h3 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
+            <form onSubmit={handleIncidentSubmit} className="p-3.5 bg-slate-900 rounded-2xl border border-slate-800 flex flex-col gap-2.5">
+              <h3 className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4 text-amber-400" />
-                Reporte de Evidencia de Incidencia
+                Reportar Evidencia
               </h3>
               <input
                 type="text"
                 value={incidentTitle}
                 onChange={(e) => setIncidentTitle(e.target.value)}
-                placeholder="Título de la Incidencia"
+                placeholder="Título del Incidente"
                 required
-                className="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+                className="w-full bg-slate-800 border border-slate-700 rounded-lg p-2 text-xs text-white focus:outline-none focus:border-emerald-500"
               />
               <select
                 value={severity}
                 onChange={(e) => setSeverity(e.target.value as any)}
-                className="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-xs text-white focus:outline-none"
+                className="w-full bg-slate-800 border border-slate-700 rounded-lg p-2 text-xs text-white focus:outline-none"
               >
                 <option value="LOW">Severidad: Baja</option>
                 <option value="MEDIUM">Severidad: Media</option>
@@ -381,31 +385,31 @@ export default function GuardDashboard() {
               <textarea
                 value={incidentDesc}
                 onChange={(e) => setIncidentDesc(e.target.value)}
-                placeholder="Detalla los hechos acontecidos..."
-                rows={3}
+                placeholder="Descripción concisa..."
+                rows={2}
                 required
-                className="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
+                className="w-full bg-slate-800 border border-slate-700 rounded-lg p-2 text-xs text-white focus:outline-none focus:border-emerald-500 resize-none"
               />
-              {/* Botón de Captura de Foto */}
-              <div className="flex flex-col gap-2">
-                <label className="flex items-center justify-center gap-2 p-3 bg-slate-800 hover:bg-slate-700 border border-dashed border-slate-600 rounded-xl cursor-pointer text-xs font-semibold text-sky-400 transition">
-                  <Camera className="w-4 h-4" />
-                  <span>{photoPreview ? 'Cambiar Foto de Evidencia' : 'Tomar / Adjuntar Foto de Campo'}</span>
+              {/* Botón de Captura de Foto Compacto */}
+              <div className="flex flex-col gap-1.5">
+                <label className="flex items-center justify-center gap-2 p-2 bg-slate-800 hover:bg-slate-700 border border-dashed border-slate-600 rounded-xl cursor-pointer text-xs font-semibold text-sky-400 transition">
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>{photoPreview ? 'Foto Adjuntada' : 'Tomar / Adjuntar Foto'}</span>
                   <input type="file" accept="image/*" capture="environment" onChange={handlePhotoCapture} className="hidden" />
                 </label>
                 {photoPreview && (
-                  <div className="relative rounded-lg overflow-hidden border border-slate-700 max-h-40">
+                  <div className="relative rounded-lg overflow-hidden border border-slate-700 max-h-32">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={photoPreview} alt="Preview Evidencia" className="w-full h-full object-cover" />
+                    <img src={photoPreview} alt="Preview" className="w-full h-full object-cover" />
                   </div>
                 )}
               </div>
               <button
                 type="submit"
                 disabled={isPending}
-                className="w-full py-3 bg-red-600 hover:bg-red-500 text-white font-bold rounded-xl text-sm transition shadow-md flex items-center justify-center gap-2 disabled:opacity-50"
+                className="w-full py-2.5 bg-red-600 hover:bg-red-500 text-white font-bold rounded-xl text-xs transition shadow-md flex items-center justify-center gap-2 disabled:opacity-50 mt-1"
               >
-                {isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Registrar e Informar a Dirección'}
+                {isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Enviar Reporte a Dirección'}
               </button>
             </form>
           )}
