@@ -134,7 +134,13 @@ interface Shift {
   endTime: Date | string | null;
   status: string;
   user: { name: string; email: string };
-  patrolLogs: Array<{ checkpoint: { name: string } }>;
+  patrolLogs: Array<{
+    id: string;
+    scannedAt: Date | string;
+    latitude: number;
+    longitude: number;
+    checkpoint: { name: string; code: string };
+  }>;
 }
 
 interface Property {
@@ -707,7 +713,7 @@ function IncidentMapInline({ latitude, longitude }: { latitude: number; longitud
     };
   }, [latitude, longitude]);
 
-  return <div ref={mapRef} style={{ width: '100%', height: '100%' }} />;
+  return <div ref={mapRef} style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' }} />;
 }
 
 // ─── LocationPickerMapInline (property map with checkpoints) ─────────────────
@@ -727,14 +733,20 @@ function LocationPickerMapInline({
 }) {
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInstance = useRef<any>(null);
-  const initRef = useRef(false);
+  const markersRef = useRef<any[]>([]);
+  const leafletRef = useRef<any>(null);
 
+  // Initialize map once
   useEffect(() => {
-    if (!mapRef.current || initRef.current) return;
-    initRef.current = true;
+    if (!mapRef.current) return;
+
+    let isCancelled = false;
 
     import('leaflet').then((leafletMod) => {
+      if (isCancelled || !mapRef.current) return;
       const L = leafletMod.default || leafletMod;
+      leafletRef.current = L;
+
       delete (L.Icon.Default.prototype as any)._getIconUrl;
       L.Icon.Default.mergeOptions({
         iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
@@ -742,53 +754,94 @@ function LocationPickerMapInline({
         shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
       });
 
-      const lat = latitude ?? -12.0464;
-      const lng = longitude ?? -77.0428;
-
-      const map = L.map(mapRef.current!).setView([lat, lng], 16);
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: '&copy; OpenStreetMap',
-      }).addTo(map);
-
-      if (latitude && longitude) {
-        L.marker([latitude, longitude], {
-          icon: L.divIcon({
-            className: '',
-            html: '<div style="background:#059669;color:white;border-radius:50%;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-size:14px;border:2px solid white;box-shadow:0 2px 4px rgba(0,0,0,0.3)">🏢</div>',
-            iconSize: [28, 28],
-            iconAnchor: [14, 14],
-          }),
-        }).addTo(map).bindPopup(`<b>Propiedad</b><br/>${latitude.toFixed(4)}, ${longitude.toFixed(4)}`);
+      if (mapInstance.current) {
+        mapInstance.current.remove();
       }
 
-      checkpoints.forEach((cp) => {
-        if (cp.latitude && cp.longitude) {
-          const marker = L.marker([cp.latitude, cp.longitude], {
-            icon: L.divIcon({
-              className: '',
-              html: '<div style="background:#2563eb;color:white;border-radius:50%;width:24px;height:24px;display:flex;align-items:center;justify-content:center;font-size:12px;border:2px solid white;box-shadow:0 2px 4px rgba(0,0,0,0.3)">📍</div>',
-              iconSize: [24, 24],
-              iconAnchor: [12, 12],
-            }),
-          }).addTo(map).bindPopup(`<b>${cp.name}</b><br/>${cp.code}`);
-          marker.on('click', () => onCheckpointClick?.(cp));
-        }
-      });
+      const map = L.map(mapRef.current).setView([-12.0464, -77.0428], 15);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors',
+        maxZoom: 19,
+      }).addTo(map);
 
       mapInstance.current = map;
+
+      // Force recalculation of container size after DOM paint
+      setTimeout(() => {
+        if (mapInstance.current) {
+          mapInstance.current.invalidateSize();
+        }
+      }, 200);
     }).catch(console.error);
 
     return () => {
+      isCancelled = true;
       if (mapInstance.current) {
         mapInstance.current.remove();
         mapInstance.current = null;
-        initRef.current = false;
       }
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return <div ref={mapRef} style={{ width: '100%', height: '100%' }} />;
+  // Update view and markers when props change
+  useEffect(() => {
+    const map = mapInstance.current;
+    const L = leafletRef.current || (typeof window !== 'undefined' ? (window as any).L : null);
+    if (!map || !L) return;
+
+    // Clear old markers
+    markersRef.current.forEach((m) => m.remove());
+    markersRef.current = [];
+
+    const bounds: any[] = [];
+
+    // Property marker
+    if (latitude && longitude) {
+      const propMarker = L.marker([latitude, longitude], {
+        icon: L.divIcon({
+          className: '',
+          html: '<div style="background:#059669;color:white;border-radius:50%;width:30px;height:30px;display:flex;align-items:center;justify-content:center;font-size:16px;border:2px solid white;box-shadow:0 3px 6px rgba(0,0,0,0.4)">🏢</div>',
+          iconSize: [30, 30],
+          iconAnchor: [15, 15],
+        }),
+      }).addTo(map).bindPopup(`<b>Propiedad Principal</b><br/>Lat: ${latitude.toFixed(4)}, Lng: ${longitude.toFixed(4)}`);
+      markersRef.current.push(propMarker);
+      bounds.push([latitude, longitude]);
+    }
+
+    // Checkpoint markers
+    checkpoints.forEach((cp) => {
+      if (cp.latitude && cp.longitude) {
+        const cpMarker = L.marker([cp.latitude, cp.longitude], {
+          icon: L.divIcon({
+            className: '',
+            html: '<div style="background:#2563eb;color:white;border-radius:50%;width:26px;height:26px;display:flex;align-items:center;justify-content:center;font-size:13px;border:2px solid white;box-shadow:0 3px 6px rgba(0,0,0,0.4)">📍</div>',
+            iconSize: [26, 26],
+            iconAnchor: [13, 13],
+          }),
+        }).addTo(map).bindPopup(`<b>${cp.name}</b><br/>Código: ${cp.code}`);
+        cpMarker.on('click', () => onCheckpointClick?.(cp));
+        markersRef.current.push(cpMarker);
+        bounds.push([cp.latitude, cp.longitude]);
+      }
+    });
+
+    // Center map on property or fit all markers
+    setTimeout(() => {
+      map.invalidateSize();
+      if (bounds.length > 1) {
+        map.fitBounds(bounds, { padding: [40, 40] });
+      } else if (bounds.length === 1) {
+        map.setView(bounds[0], 16);
+      } else {
+        const defaultLat = latitude ?? -12.0464;
+        const defaultLng = longitude ?? -77.0428;
+        map.setView([defaultLat, defaultLng], 15);
+      }
+    }, 100);
+  }, [latitude, longitude, checkpoints, onCheckpointClick]);
+
+  return <div ref={mapRef} style={{ width: '100%', height: '100%', borderRadius: '0.75rem' }} />;
 }
 
 // ─── Property Form ───────────────────────────────────────────────────────────
@@ -844,7 +897,7 @@ function PropertyForm({
       </div>
       <div>
         <label className="block text-sm font-medium text-slate-700 mb-1">Ubicación (clickea en el mapa)</label>
-        <div className="rounded-lg overflow-hidden border border-slate-200">
+        <div className="rounded-xl overflow-hidden border border-slate-200 shadow-sm bg-slate-50">
           <LocationPicker latitude={latitude} longitude={longitude} onLocationChange={(lat, lng) => { setLatitude(lat); setLongitude(lng); }} height="250px" />
         </div>
         {latitude && longitude && <p className="text-xs text-slate-400 mt-1">Lat: {latitude.toFixed(4)}, Lng: {longitude.toFixed(4)}</p>}
@@ -933,7 +986,7 @@ function CheckpointForm({
       </div>
       <div>
         <label className="block text-sm font-medium text-slate-700 mb-1">Ubicación (clickea en el mapa)</label>
-        <div className="rounded-lg overflow-hidden border border-slate-200">
+        <div className="rounded-xl overflow-hidden border border-slate-200 shadow-sm bg-slate-50">
           <LocationPicker latitude={latitude} longitude={longitude} onLocationChange={(lat, lng) => { setLatitude(lat); setLongitude(lng); }} height="200px" />
         </div>
         {latitude && longitude && <p className="text-xs text-slate-400 mt-1">Lat: {latitude.toFixed(4)}, Lng: {longitude.toFixed(4)}</p>}
@@ -957,6 +1010,100 @@ function QRCodeGeneratorInline({ value, label, size }: { value: string; label?: 
   }, []);
   if (!QRCodeGenerator) return <div className="text-slate-400 text-sm">Cargando QR...</div>;
   return <QRCodeGenerator value={value} label={label} size={size} />;
+}
+
+// ─── Shift Detail Modal (Bitácora) ─────────────────────────────────────
+
+function ShiftDetailModal({ shift, onClose }: { shift: Shift; onClose: () => void }) {
+  const duration = shift.endTime
+    ? Math.round((new Date(shift.endTime).getTime() - new Date(shift.startTime).getTime()) / 60000)
+    : null;
+
+  return (
+    <Modal open={true} onClose={onClose} title={`Bitácora: ${shift.user?.name}`}>
+      <div className="space-y-5">
+        {/* Resumen del turno */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <div className="bg-slate-50 rounded-lg p-3">
+            <p className="text-xs text-slate-500 uppercase font-medium">Guardia</p>
+            <p className="text-sm font-bold text-slate-800">{shift.user?.name}</p>
+          </div>
+          <div className="bg-slate-50 rounded-lg p-3">
+            <p className="text-xs text-slate-500 uppercase font-medium">Inicio</p>
+            <p className="text-sm font-bold text-slate-800">{new Date(shift.startTime).toLocaleString()}</p>
+          </div>
+          <div className="bg-slate-50 rounded-lg p-3">
+            <p className="text-xs text-slate-500 uppercase font-medium">Fin</p>
+            <p className="text-sm font-bold text-slate-800">
+              {shift.endTime ? new Date(shift.endTime).toLocaleString() : <span className="text-green-600">En curso</span>}
+            </p>
+          </div>
+          <div className="bg-slate-50 rounded-lg p-3">
+            <p className="text-xs text-slate-500 uppercase font-medium">Duración</p>
+            <p className="text-sm font-bold text-slate-800">
+              {duration !== null ? `${duration} min` : <span className="text-green-600">Activo</span>}
+            </p>
+          </div>
+        </div>
+
+        {/* Estado */}
+        <div className="flex items-center gap-2">
+          <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${shift.status === 'ACTIVE' ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-600'}`}>
+            {shift.status === 'ACTIVE' ? '🟢 Turno Activo' : '✅ Turno Completado'}
+          </span>
+          <span className="text-sm text-slate-500">{shift.patrolLogs?.length || 0} escaneos registrados</span>
+        </div>
+
+        {/* Timeline de escaneos */}
+        <div>
+          <h4 className="text-sm font-bold text-slate-700 mb-3">Secuencia de Escaneos</h4>
+          {shift.patrolLogs && shift.patrolLogs.length > 0 ? (
+            <div className="space-y-0">
+              {shift.patrolLogs
+                .sort((a, b) => new Date(a.scannedAt).getTime() - new Date(b.scannedAt).getTime())
+                .map((log, idx) => (
+                <div key={log.id} className="flex gap-3">
+                  {/* Línea vertical */}
+                  <div className="flex flex-col items-center">
+                    <div className={`w-3 h-3 rounded-full flex-shrink-0 ${idx === 0 ? 'bg-emerald-500' : idx === shift.patrolLogs.length - 1 ? 'bg-blue-500' : 'bg-slate-300'}`} />
+                    {idx < shift.patrolLogs.length - 1 && <div className="w-0.5 flex-1 bg-slate-200" />}
+                  </div>
+                  {/* Contenido */}
+                  <div className="pb-4 flex-1">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-sm font-semibold text-slate-800">{log.checkpoint?.name}</p>
+                        <p className="text-xs text-slate-400 font-mono">{log.checkpoint?.code}</p>
+                      </div>
+                      <span className="text-xs text-slate-500">{new Date(log.scannedAt).toLocaleTimeString()}</span>
+                    </div>
+                    <div className="flex items-center gap-3 mt-1">
+                      <a
+                        href={`https://www.openstreetmap.org/#map=18/${log.latitude}/${log.longitude}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs text-blue-600 hover:underline"
+                      >
+                        📍 {log.latitude.toFixed(4)}, {log.longitude.toFixed(4)}
+                      </a>
+                      {idx === 0 && <span className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-semibold">PRIMERO</span>}
+                      {idx === shift.patrolLogs.length - 1 && shift.patrolLogs.length > 1 && (
+                        <span className="text-[10px] bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded font-semibold">ÚLTIMO</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="text-center py-8 text-slate-400 text-sm">
+              <p>Sin escaneos registrados en este turno</p>
+            </div>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1001,6 +1148,7 @@ export default function AdminPage() {
   const [showCheckpointForm, setShowCheckpointForm] = useState(false);
   const [editingCheckpoint, setEditingCheckpoint] = useState<any>(null);
   const [showQRModal, setShowQRModal] = useState<any>(null);
+  const [selectedShift, setSelectedShift] = useState<Shift | null>(null);
 
   // Notifications
   const [notifications, setNotifications] = useState<Notification[]>([]);
@@ -1536,14 +1684,15 @@ export default function AdminPage() {
         {/* ═══════ TAB SHIFTS ═══════ */}
         {!loading && activeTab === 'shifts' && (
           <div className="space-y-4">
-            <h2 className="text-lg font-bold text-slate-800">Turnos</h2>
+            <h2 className="text-lg font-bold text-slate-800">Bitácora de Turnos</h2>
+            <p className="text-sm text-slate-500">Selecciona un turno para ver el detalle de escaneos y ubicaciones del guardia.</p>
             <Table columns={['Guardia', 'Inicio', 'Fin', 'Estado', 'Escaneos', 'Acciones']}>
               {shifts.map((s) => (
-                <tr key={s.id} className="hover:bg-slate-50">
+                <tr key={s.id} className="hover:bg-slate-50 cursor-pointer" onClick={() => setSelectedShift(s)}>
                   <td className="px-4 py-3 text-sm font-medium text-slate-800">{s.user?.name}</td>
                   <td className="px-4 py-3 text-sm text-slate-600">{new Date(s.startTime).toLocaleString()}</td>
                   <td className="px-4 py-3 text-sm text-slate-500">
-                    {s.endTime ? new Date(s.endTime).toLocaleString() : <span className="italic text-slate-400">—</span>}
+                    {s.endTime ? new Date(s.endTime).toLocaleString() : <span className="italic text-slate-400">En curso</span>}
                   </td>
                   <td className="px-4 py-3 text-sm">
                     <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${s.status === 'ACTIVE' ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-600'}`}>
@@ -1551,7 +1700,8 @@ export default function AdminPage() {
                     </span>
                   </td>
                   <td className="px-4 py-3 text-sm text-slate-600">{s.patrolLogs?.length || 0}</td>
-                  <td className="px-4 py-3 text-sm">
+                  <td className="px-4 py-3 text-sm space-x-2" onClick={(e) => e.stopPropagation()}>
+                    <button onClick={() => setSelectedShift(s)} className="px-3 py-1 bg-blue-500 hover:bg-blue-600 text-white text-xs rounded-lg transition">Ver Detalle</button>
                     {s.status === 'ACTIVE' && (
                       <button onClick={() => handleEndShift(s.user?.name || '')} className="px-3 py-1 bg-red-500 hover:bg-red-600 text-white text-xs rounded-lg transition">Cerrar Turno</button>
                     )}
@@ -1640,18 +1790,18 @@ export default function AdminPage() {
                   </button>
                 </div>
 
-                <div className="rounded-lg overflow-hidden border border-slate-200">
-                  <div className="h-[400px] bg-slate-100 flex items-center justify-center text-slate-400 text-sm relative">
-                    {typeof window !== 'undefined' && (
-                      <div className="w-full h-full relative">
-                        <LocationPickerMapInline
-                          latitude={selectedProperty.latitude}
-                          longitude={selectedProperty.longitude}
-                          checkpoints={selectedProperty.checkpoints}
-                          onCheckpointClick={(cp) => setShowQRModal(cp)}
-                          readonly
-                        />
-                      </div>
+                <div className="rounded-xl overflow-hidden border border-slate-200 shadow-sm bg-slate-50">
+                  <div className="h-[350px] relative">
+                    {typeof window !== 'undefined' ? (
+                      <LocationPickerMapInline
+                        latitude={selectedProperty.latitude}
+                        longitude={selectedProperty.longitude}
+                        checkpoints={selectedProperty.checkpoints}
+                        onCheckpointClick={(cp) => setShowQRModal(cp)}
+                        readonly
+                      />
+                    ) : (
+                      <div className="flex items-center justify-center h-full text-slate-400 text-sm">Cargando mapa...</div>
                     )}
                   </div>
                 </div>
@@ -1798,6 +1948,11 @@ export default function AdminPage() {
           </div>
         )}
       </Modal>
+
+      {/* ═══════ MODAL BITÁCORA DE TURNO ═══════ */}
+      {selectedShift && (
+        <ShiftDetailModal shift={selectedShift} onClose={() => setSelectedShift(null)} />
+      )}
 
       {/* Toast */}
       <Toast message={toast.message} visible={toast.visible} type={toast.type} onClose={dismissToast} />

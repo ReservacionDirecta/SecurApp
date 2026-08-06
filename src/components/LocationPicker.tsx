@@ -75,8 +75,7 @@ export default function LocationPicker({
   return (
     <div
       ref={mapRef}
-      style={{ height, width: '100%', borderRadius: '0.5rem', border: '1px solid #e2e8f0' }}
-      className="z-0"
+      style={{ height, width: '100%', borderRadius: '0.5rem', border: '1px solid #e2e8f0', position: 'absolute', top: 0, left: 0 }}
     />
   );
 }
