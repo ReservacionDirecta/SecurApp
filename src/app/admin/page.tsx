@@ -1145,6 +1145,7 @@ export default function AdminPage() {
 
   // Checkpoints
   const [checkpoints, setCheckpoints] = useState<Checkpoint[]>([]);
+  const [selectedCheckpoint, setSelectedCheckpoint] = useState<Checkpoint | null>(null);
 
   // Shifts
   const [shifts, setShifts] = useState<Shift[]>([]);
@@ -1411,46 +1412,47 @@ export default function AdminPage() {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      {/* ─── Header ─── */}
-      <header className="bg-white border-b border-slate-200 px-6 py-4 flex items-center justify-between sticky top-0 z-40 shadow-sm">
-        <div>
-          <h1 className="text-xl font-bold text-slate-800">Panel de Administración</h1>
-          <p className="text-xs text-slate-500">Bienvenido, {currentUser.name}</p>
+      {/* ─── Header Responsivo ─── */}
+      <header className="bg-white border-b border-slate-200 px-3 sm:px-6 py-3 flex items-center justify-between sticky top-0 z-40 shadow-sm">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-base sm:text-xl font-bold text-slate-800 truncate">Panel de Administración</h1>
+          <p className="text-[11px] sm:text-xs text-slate-500 truncate">Bienvenido, {currentUser.name}</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 flex-shrink-0">
           <NotificationBell
             notifications={notifications}
             unreadCount={unreadCount}
             onToggle={toggleNotifications}
             show={showNotifications}
           />
-          <button onClick={handleLogout} className="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-600 text-sm font-medium rounded-lg transition">
-            Cerrar Sesión
+          <button onClick={handleLogout} className="px-2.5 sm:px-4 py-1.5 sm:py-2 bg-red-50 hover:bg-red-100 text-red-600 text-xs sm:text-sm font-medium rounded-lg transition">
+            Salir
           </button>
         </div>
       </header>
 
-      {/* ─── Tabs ─── */}
-      <div className="bg-white border-b border-slate-200 px-6">
-        <div className="flex gap-1 overflow-x-auto">
+      {/* ─── Tabs Responsivas ─── */}
+      <div className="bg-white border-b border-slate-200 px-2 sm:px-6 sticky top-[53px] z-30 shadow-xs">
+        <div className="flex gap-1 overflow-x-auto no-scrollbar py-1">
           {tabs.map((t) => (
             <button
               key={t.key}
               onClick={() => { setActiveTab(t.key); setShowNotifications(false); }}
-              className={`px-4 py-3 text-sm font-medium whitespace-nowrap border-b-2 transition ${
+              className={`px-3 py-2 text-xs sm:text-sm font-medium whitespace-nowrap border-b-2 rounded-t-lg transition flex items-center gap-1.5 ${
                 activeTab === t.key
-                  ? 'border-emerald-500 text-emerald-600'
-                  : 'border-transparent text-slate-500 hover:text-slate-700'
+                  ? 'border-emerald-600 text-emerald-700 bg-emerald-50/50 font-bold'
+                  : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50'
               }`}
             >
-              <span className="mr-1.5">{t.icon}</span>{t.label}
+              <span>{t.icon}</span>
+              <span>{t.label}</span>
             </button>
           ))}
         </div>
       </div>
 
-      {/* ─── Content ─── */}
-      <main className="p-6 max-w-7xl mx-auto">
+      {/* ─── Content Responsivo ─── */}
+      <main className="p-3 sm:p-6 max-w-7xl mx-auto space-y-4 sm:space-y-6">
         {loading && (
           <div className="flex items-center justify-center py-12">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-500"></div>
@@ -1669,22 +1671,39 @@ export default function AdminPage() {
         {/* ═══════ TAB CHECKPOINTS ═══════ */}
         {!loading && activeTab === 'checkpoints' && (
           <div className="space-y-4">
-            <h2 className="text-lg font-bold text-slate-800">Checkpoints</h2>
-            <Table columns={['Código', 'Nombre', 'Latitud', 'Longitud', 'Último Escaneo', 'Creación']}>
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base sm:text-lg font-bold text-slate-800">Checkpoints y Puntos de Control</h2>
+                <p className="text-xs text-slate-500">Toca cualquier checkpoint para ver su mapa e historial de escaneos</p>
+              </div>
+            </div>
+            <Table columns={['Código', 'Nombre', 'Coordenadas GPS', 'Último Escaneo', 'Acción']}>
               {checkpoints.map((cp) => (
-                <tr key={cp.id} className="hover:bg-slate-50">
-                  <td className="px-4 py-3 text-sm font-mono font-bold text-slate-800">{cp.code}</td>
-                  <td className="px-4 py-3 text-sm text-slate-600">{cp.name}</td>
-                  <td className="px-4 py-3 text-sm text-slate-500">{cp.latitude?.toFixed(4) ?? '—'}</td>
-                  <td className="px-4 py-3 text-sm text-slate-500">{cp.longitude?.toFixed(4) ?? '—'}</td>
-                  <td className="px-4 py-3 text-sm text-slate-500">
+                <tr
+                  key={cp.id}
+                  className="hover:bg-slate-50 cursor-pointer transition"
+                  onClick={() => setSelectedCheckpoint(cp)}
+                >
+                  <td className="px-3 sm:px-4 py-3 text-xs sm:text-sm font-mono font-bold text-slate-800">{cp.code}</td>
+                  <td className="px-3 sm:px-4 py-3 text-xs sm:text-sm text-slate-600 font-medium">{cp.name}</td>
+                  <td className="px-3 sm:px-4 py-3 text-xs text-sky-600 font-mono">
+                    {cp.latitude && cp.longitude ? `${cp.latitude.toFixed(4)}, ${cp.longitude.toFixed(4)}` : <span className="text-slate-400 italic">Sin GPS</span>}
+                  </td>
+                  <td className="px-3 sm:px-4 py-3 text-xs text-slate-500">
                     {cp.patrolLogs[0]?.scannedAt ? new Date(cp.patrolLogs[0].scannedAt).toLocaleString() : <span className="italic text-slate-400">Nunca</span>}
                   </td>
-                  <td className="px-4 py-3 text-sm text-slate-400">{new Date(cp.createdAt).toLocaleDateString()}</td>
+                  <td className="px-3 sm:px-4 py-3 text-xs">
+                    <button
+                      onClick={(e) => { e.stopPropagation(); setSelectedCheckpoint(cp); }}
+                      className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold rounded-lg border border-emerald-200 transition"
+                    >
+                      Ver Detalle / Mapa
+                    </button>
+                  </td>
                 </tr>
               ))}
               {checkpoints.length === 0 && (
-                <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-400 text-sm">Sin checkpoints registrados</td></tr>
+                <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-400 text-sm">Sin checkpoints registrados</td></tr>
               )}
             </Table>
           </div>
@@ -1957,6 +1976,82 @@ export default function AdminPage() {
           </div>
         )}
       </Modal>
+
+      {/* ═══════ MODAL DETALLE DE CHECKPOINT CON MAPA E HISTORIAL ═══════ */}
+      {selectedCheckpoint && (
+        <Modal
+          open={!!selectedCheckpoint}
+          onClose={() => setSelectedCheckpoint(null)}
+          title={`Checkpoint: ${selectedCheckpoint.name} (${selectedCheckpoint.code})`}
+        >
+          <div className="space-y-5">
+            {/* Mapa de ubicación del Checkpoint */}
+            <div className="rounded-xl overflow-hidden border border-slate-200 shadow-sm bg-slate-50">
+              <div className="h-[250px] relative">
+                <LocationPickerMapInline
+                  latitude={selectedCheckpoint.latitude}
+                  longitude={selectedCheckpoint.longitude}
+                  checkpoints={[selectedCheckpoint]}
+                  readonly
+                />
+              </div>
+            </div>
+
+            {/* Datos generales */}
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="bg-slate-50 p-3 rounded-lg border border-slate-200">
+                <span className="text-slate-400 font-medium block uppercase">Código QR</span>
+                <span className="font-mono font-bold text-slate-800 text-sm">{selectedCheckpoint.code}</span>
+              </div>
+              <div className="bg-slate-50 p-3 rounded-lg border border-slate-200">
+                <span className="text-slate-400 font-medium block uppercase">Coordenadas GPS</span>
+                <span className="font-mono font-bold text-slate-800 text-sm">
+                  {selectedCheckpoint.latitude && selectedCheckpoint.longitude
+                    ? `${selectedCheckpoint.latitude.toFixed(4)}, ${selectedCheckpoint.longitude.toFixed(4)}`
+                    : 'Sin GPS asignado'}
+                </span>
+              </div>
+            </div>
+
+            {/* Historial de Bitácora / Escaneos de Guardias */}
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <h4 className="text-xs sm:text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                  <span>🛡️ Historial de Escaneos de Guardias</span>
+                </h4>
+                <button
+                  onClick={() => setShowQRModal(selectedCheckpoint)}
+                  className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs rounded-lg font-medium transition"
+                >
+                  Ver Código QR
+                </button>
+              </div>
+
+              <div className="max-h-60 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
+                {selectedCheckpoint.patrolLogs && selectedCheckpoint.patrolLogs.length > 0 ? (
+                  selectedCheckpoint.patrolLogs.map((log: any) => (
+                    <div key={log.id || Math.random()} className="p-3 bg-white flex items-center justify-between text-xs">
+                      <div>
+                        <p className="font-bold text-slate-800">{log.user?.name || 'Guardia'}</p>
+                        <p className="text-[11px] text-slate-500 font-mono">
+                          GPS: {log.latitude?.toFixed(4)}, {log.longitude?.toFixed(4)}
+                        </p>
+                      </div>
+                      <span className="text-slate-400 font-medium">
+                        {new Date(log.scannedAt).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+                      </span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="p-6 text-center text-slate-400 text-xs">
+                    No hay escaneos registrados aún para este checkpoint.
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {/* ═══════ MODAL BITÁCORA DE TURNO ═══════ */}
       {selectedShift && (
