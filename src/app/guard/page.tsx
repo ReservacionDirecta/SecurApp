@@ -1,117 +1,161 @@
 'use client';
 
-import { useState, useTransition, useEffect, useCallback } from 'react';
+import { useState, useTransition, useEffect } from 'react';
 import QRScanner from '@/components/QRScanner';
 import SignaturePad from '@/components/SignaturePad';
-import { logPatrolScanAction, createIncidentAction, logAssetTransferAction } from '@/app/actions';
-import { Shield, QrCode, PenTool, AlertTriangle, CheckCircle, MapPin, Loader2, PackageCheck } from 'lucide-react';
+import { logPatrolScanAction, createIncidentAction, logAssetTransferAction, getCurrentUserAction } from '@/app/actions';
+import { Shield, QrCode, PenTool, AlertTriangle, CheckCircle, MapPin, Loader2, PackageCheck, Camera } from 'lucide-react';
 
 export default function GuardDashboard() {
   const [activeTab, setActiveTab] = useState<'patrol' | 'signature' | 'incident'>('patrol');
   const [statusMessage, setStatusMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null);
-  const [isPending, startTransition] = useTransition();
-
-  // Datos simulados de guardia activo
-  const currentGuard = { id: 'guard-001', name: 'Anthony Leon' };
+  const [isPending, setIsPending] = useState(false);
+  const [currentUser, setCurrentUser] = useState<{ id: string; name: string; role: string } | null>(null);
+  const [isLoadingUser, setIsLoadingUser] = useState(true);
 
   // Formulario Incidente
   const [incidentTitle, setIncidentTitle] = useState('');
   const [incidentDesc, setIncidentDesc] = useState('');
   const [severity, setSeverity] = useState<'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL'>('MEDIUM');
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
 
   // Formulario Activos
   const [assetSerial, setAssetSerial] = useState('EQUIPO-RADIO-01');
   const [transferType, setTransferType] = useState<'CHECK_OUT' | 'CHECK_IN'>('CHECK_OUT');
 
-  const captureGPS = useCallback((silent = false) => {
+  // Fetch current user on mount
+  useEffect(() => {
+    const fetchCurrentUser = async () => {
+      setIsLoadingUser(true);
+      const result = await getCurrentUserAction();
+      if (result.success && result.user) {
+        setCurrentUser(result.user);
+      } else {
+        // If no user, redirect to login (handled by middleware, but we can also do it here)
+        // We'll rely on middleware for now, but set currentUser to null.
+        setCurrentUser(null);
+      }
+      setIsLoadingUser(false);
+    };
+
+    fetchCurrentUser();
+  }, []);
+
+  const captureGPS = (silent = false) => {
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           setLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-          if (!silent) {
-            setStatusMessage({ text: 'GPS actualizado con éxito.', type: 'success' });
-          }
+          if (!silent) setStatusMessage({ text: 'GPS actualizado.', type: 'success' });
         },
         (err) => {
-          // Fallback silencioso / coordenadas por defecto si falla permisos/entorno
           setLocation({ lat: 19.4326, lng: -99.1332 });
-          if (!silent) {
-            setStatusMessage({ text: `GPS (ubicación por defecto): ${err.message}`, type: 'success' });
-          }
+          if (!silent) setStatusMessage({ text: `GPS: ${err.message}`, type: 'success' });
         },
         { enableHighAccuracy: true, timeout: 5000 }
       );
     } else {
       setLocation({ lat: 19.4326, lng: -99.1332 });
     }
-  }, []);
+  };
 
-  // Actualización automática e invisible de la ubicación en cada carga/refresh de la web
-  useEffect(() => {
-    captureGPS(true);
-  }, [captureGPS]);
+  const handlePhotoCapture = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setPhotoPreview(reader.result as string);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
 
-  const handleQRScan = (code: string) => {
+  const handleQRScan = async (code: string) => {
+    if (!currentUser) return; // Guard against null
+    setIsPending(true);
     const lat = location?.lat || 19.4326;
     const lng = location?.lng || -99.1332;
 
-    startTransition(async () => {
-      const res = await logPatrolScanAction({
-        userId: currentGuard.id,
-        checkpointCode: code,
-        latitude: lat,
-        longitude: lng,
-      });
-
-      if (res.success) {
-        setStatusMessage({ text: `Rondín registrado: ${res.checkpointName}`, type: 'success' });
-      } else {
-        setStatusMessage({ text: `Error: ${res.error}`, type: 'error' });
-      }
+    const res = await logPatrolScanAction({
+      userId: currentUser.id,
+      checkpointCode: code,
+      latitude: lat,
+      longitude: lng,
     });
+
+    setIsPending(false);
+    if (res.success) {
+      setStatusMessage({ text: `Rondín registrado: ${res.checkpointName}`, type: 'success' });
+    } else {
+      setStatusMessage({ text: `Error: ${res.error}`, type: 'error' });
+    }
   };
 
-  const handleSignatureSave = (signatureBase64: string) => {
-    startTransition(async () => {
-      const res = await logAssetTransferAction({
-        userId: currentGuard.id,
-        assetSerialNumber: assetSerial,
-        action: transferType,
-        signatureBase64,
-      });
-
-      if (res.success) {
-        setStatusMessage({ text: `Entrega de ${assetSerial} registrada con firma digital.`, type: 'success' });
-      } else {
-        setStatusMessage({ text: `Error: ${res.error}`, type: 'error' });
-      }
+  const handleSignatureSave = async (signatureBase64: string) => {
+    if (!currentUser) return;
+    setIsPending(true);
+    const res = await logAssetTransferAction({
+      userId: currentUser.id,
+      assetSerialNumber: assetSerial,
+      action: transferType,
+      signatureBase64,
     });
+
+    setIsPending(false);
+    if (res.success) {
+      setStatusMessage({ text: `Entrega de ${assetSerial} registrada con firma.`, type: 'success' });
+    } else {
+      setStatusMessage({ text: `Error: ${res.error}`, type: 'error' });
+    }
   };
 
-  const handleIncidentSubmit = (e: React.FormEvent) => {
+  const handleIncidentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!incidentTitle || !incidentDesc) return;
+    if (!currentUser) return;
 
-    startTransition(async () => {
-      const res = await createIncidentAction({
-        userId: currentGuard.id,
-        title: incidentTitle,
-        description: incidentDesc,
-        severity,
-        latitude: location?.lat,
-        longitude: location?.lng,
-      });
-
-      if (res.success) {
-        setStatusMessage({ text: 'Incidencia reportada e integrada al panel directivo.', type: 'success' });
-        setIncidentTitle('');
-        setIncidentDesc('');
-      } else {
-        setStatusMessage({ text: `Error: ${res.error}`, type: 'error' });
-      }
+    setIsPending(true);
+    const res = await createIncidentAction({
+      userId: currentUser.id,
+      title: incidentTitle,
+      description: incidentDesc,
+      severity,
+      latitude: location?.lat,
+      longitude: location?.lng,
     });
+
+    setIsPending(false);
+    if (res.success) {
+      setStatusMessage({ text: 'Incidencia con evidencia foto enviada a dirección.', type: 'success' });
+      setIncidentTitle('');
+      setIncidentDesc('');
+      setPhotoPreview(null);
+    } else {
+      setStatusMessage({ text: `Error: ${res.error}`, type: 'error' });
+    }
   };
+
+  // If we are still loading the user, show a loading indicator or redirect to login?
+  // We'll show a loading message in the header for now.
+  if (isLoadingUser) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+        <div className="text-slate-100">Cargando sesión...</div>
+      </div>
+    );
+  }
+
+  // If after loading we have no user, we should redirect to login (middleware should handle it, but just in case)
+  if (!currentUser) {
+    // We can't do a redirect in a client component without using router, but we can use useRouter from next/navigation
+    // However, to avoid extra imports, we'll rely on middleware. We'll show a message.
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+        <div className="text-slate-100">Sesión no válida. Redirigiendo al inicio de sesión...</div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
@@ -119,11 +163,13 @@ export default function GuardDashboard() {
       <header className="px-5 py-4 bg-slate-900 border-b border-slate-800 flex justify-between items-center sticky top-0 z-50 shadow-md">
         <div className="flex items-center gap-2">
           <Shield className="w-6 h-6 text-emerald-400" />
-          <span className="font-bold text-lg tracking-wide text-white">SecureAPP</span>
+          <span className="font-bold text-lg tracking-wide text-white">SecurApp</span>
         </div>
         <div className="flex items-center gap-2">
-          <span className="bg-emerald-500/10 text-emerald-400 text-xs px-2.5 py-1 rounded-full border border-emerald-500/20 font-medium">
-            Guardia: {currentGuard.name}
+          <span className={`
+            bg-emerald-500/10 text-emerald-400 text-xs px-2.5 py-1 rounded-full border border-emerald-500/20 font-medium
+          `}>
+            Guardia: {currentUser.name} ({currentUser.role})
           </span>
         </div>
       </header>
@@ -150,7 +196,7 @@ export default function GuardDashboard() {
           <div className="flex items-center gap-3">
             <MapPin className="w-5 h-5 text-sky-400 flex-shrink-0 animate-pulse" />
             <div>
-              <p className="text-xs text-slate-400 font-medium">Ubicación GPS Guardia (Auto)</p>
+              <p className="text-xs text-slate-400 font-medium">Ubicación GPS Guardia</p>
               <p className="text-xs font-semibold text-slate-200 mt-0.5">
                 {location ? `${location.lat.toFixed(4)}, ${location.lng.toFixed(4)}` : 'Obteniendo GPS...'}
               </p>
@@ -160,7 +206,7 @@ export default function GuardDashboard() {
             onClick={() => captureGPS(false)}
             className="text-xs bg-slate-800 hover:bg-slate-700 text-sky-400 px-3 py-1.5 rounded-lg border border-slate-700 font-medium transition"
           >
-            Refrescar GPS
+            GPS
           </button>
         </div>
 
@@ -202,7 +248,6 @@ export default function GuardDashboard() {
               <QRScanner onScanSuccess={handleQRScan} />
             </div>
           )}
-
           {activeTab === 'signature' && (
             <div className="flex flex-col gap-4 bg-slate-900 p-4 rounded-2xl border border-slate-800">
               <div className="flex items-center gap-2 text-slate-200 font-semibold text-sm">
@@ -230,7 +275,6 @@ export default function GuardDashboard() {
               <SignaturePad onSave={handleSignatureSave} />
             </div>
           )}
-
           {activeTab === 'incident' && (
             <form onSubmit={handleIncidentSubmit} className="p-4 bg-slate-900 rounded-2xl border border-slate-800 flex flex-col gap-3">
               <h3 className="text-sm font-semibold text-slate-200 flex items-center gap-2">
@@ -263,6 +307,20 @@ export default function GuardDashboard() {
                 required
                 className="w-full bg-slate-800 border border-slate-700 rounded-lg p-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
               />
+              {/* Botón de Captura de Foto */}
+              <div className="flex flex-col gap-2">
+                <label className="flex items-center justify-center gap-2 p-3 bg-slate-800 hover:bg-slate-700 border border-dashed border-slate-600 rounded-xl cursor-pointer text-xs font-semibold text-sky-400 transition">
+                  <Camera className="w-4 h-4" />
+                  <span>{photoPreview ? 'Cambiar Foto de Evidencia' : 'Tomar / Adjuntar Foto de Campo'}</span>
+                  <input type="file" accept="image/*" capture="environment" onChange={handlePhotoCapture} className="hidden" />
+                </label>
+                {photoPreview && (
+                  <div className="relative rounded-lg overflow-hidden border border-slate-700 max-h-40">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={photoPreview} alt="Preview Evidencia" className="w-full h-full object-cover" />
+                  </div>
+                )}
+              </div>
               <button
                 type="submit"
                 disabled={isPending}

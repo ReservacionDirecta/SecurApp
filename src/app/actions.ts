@@ -2,27 +2,98 @@
 
 import { db } from '@/lib/db';
 import { revalidatePath } from 'next/cache';
+import { hashPassword, verifyPassword, signJwt, verifyJwt, setAuthCookie, clearAuthCookie, getAuthCookie } from '@/lib/auth';
 
-// Helper para garantizar que el usuario exista en la base de datos antes de enlazar llaves foráneas
-async function ensureUserExists(userId: string, name = 'Anthony Leon', email = 'anthony.leon@secureapp.com') {
-  let user = await db.user.findUnique({
+// Helper to get user by id (no auto creation)
+async function getUserById(userId: string) {
+  const user = await db.user.findUnique({
     where: { id: userId },
   });
-
   if (!user) {
-    user = await db.user.create({
-      data: {
-        id: userId,
-        name,
-        email,
-        role: 'GUARD',
-      },
-    });
+    throw new Error('User not found');
   }
   return user;
 }
 
-// --- ACCIONES DE GUARDIA ---
+// --- ACCIONES DE AUTENTICACIÓN ---
+
+export async function loginAction(data: {
+  email?: string;
+  password?: string;
+  pin?: string;
+}) {
+  try {
+    let user;
+    if (data.email && data.password) {
+      user = await db.user.findUnique({
+        where: { email: data.email },
+      });
+      if (!user || !(await verifyPassword(data.password, user.passwordHash || ''))) {
+        return { success: false, error: 'Credenciales inválidas' };
+      }
+    } else if (data.pin) {
+      user = await db.user.findFirst({
+        where: { pin: data.pin },
+      });
+      if (!user) {
+        return { success: false, error: 'PIN inválido' };
+      }
+    } else {
+      return { success: false, error: 'Se requiere email/contraseña o PIN' };
+    }
+
+    // Create JWT
+    const token = signJwt({
+      id: user.id,
+      role: user.role,
+      email: user.email,
+    });
+
+    // Set auth cookie and return the redirect target to the client
+    await setAuthCookie(token);
+    const redirectUrl = user.role === 'ADMIN' ? '/admin' : '/guard';
+    return { success: true, redirectUrl };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al iniciar sesión' };
+  }
+}
+
+export async function logoutAction() {
+  await clearAuthCookie();
+  return { success: true, redirectUrl: '/login' };
+}
+
+export async function validateSessionAction() {
+  try {
+    const token = await getAuthCookie();
+    if (!token) {
+      return { success: false };
+    }
+    const payload = verifyJwt(token);
+    if (!payload) {
+      return { success: false };
+    }
+    const user = await getUserById(payload.id);
+    return { success: true, user: { id: user.id, name: user.name, role: user.role, email: user.email } };
+  } catch (error) {
+    return { success: false };
+  }
+}
+
+// Helper to get current user from token (server side)
+export async function getCurrentUserAction() {
+  try {
+    const result = await validateSessionAction();
+    if (result.success) {
+      return { success: true, user: result.user };
+    }
+    return { success: false };
+  } catch (error) {
+    return { success: false, error: 'Error al validar sesión' };
+  }
+}
+
+// --- ACCIONES DE GUARDIA (updated to use getUserById) ---
 
 export async function logPatrolScanAction(data: {
   userId: string;
@@ -31,7 +102,7 @@ export async function logPatrolScanAction(data: {
   longitude: number;
 }) {
   try {
-    const user = await ensureUserExists(data.userId);
+    const user = await getUserById(data.userId); // throws if not found
 
     // 1. Buscar o crear checkpoint por código QR
     let checkpoint = await db.checkpoint.findUnique({
@@ -91,7 +162,7 @@ export async function createIncidentAction(data: {
   longitude?: number;
 }) {
   try {
-    const user = await ensureUserExists(data.userId);
+    const user = await getUserById(data.userId);
 
     const incident = await db.incident.create({
       data: {
@@ -118,7 +189,7 @@ export async function logAssetTransferAction(data: {
   signatureBase64: string;
 }) {
   try {
-    const user = await ensureUserExists(data.userId);
+    const user = await getUserById(data.userId);
 
     // Buscar o crear activo
     let asset = await db.asset.findUnique({
@@ -163,23 +234,29 @@ export async function logAssetTransferAction(data: {
 
 export async function getAdminDashboardData() {
   try {
-    const [activeGuardsCount, completedShiftsCount, openIncidentsCount, totalScansCount, recentPatrolLogs, recentIncidents] =
-      await Promise.all([
-        db.shift.count({ where: { status: 'ACTIVE' } }),
-        db.shift.count({ where: { status: 'COMPLETED' } }),
-        db.incident.count(),
-        db.patrolLog.count(),
-        db.patrolLog.findMany({
-          take: 10,
-          orderBy: { scannedAt: 'desc' },
-          include: { user: true, checkpoint: true },
-        }),
-        db.incident.findMany({
-          take: 5,
-          orderBy: { createdAt: 'desc' },
-          include: { user: true },
-        }),
-      ]);
+    const [
+      activeGuardsCount,
+      completedShiftsCount,
+      openIncidentsCount,
+      totalScansCount,
+      recentPatrolLogs,
+      recentIncidents,
+    ] = await Promise.all([
+      db.shift.count({ where: { status: 'ACTIVE' } }),
+      db.shift.count({ where: { status: 'COMPLETED' } }),
+      db.incident.count(),
+      db.patrolLog.count(),
+      db.patrolLog.findMany({
+        take: 10,
+        orderBy: { scannedAt: 'desc' },
+        include: { user: true, checkpoint: true },
+      }),
+      db.incident.findMany({
+        take: 5,
+        orderBy: { createdAt: 'desc' },
+        include: { user: true },
+      }),
+    ]);
 
     return {
       activeGuardsCount,
@@ -197,6 +274,39 @@ export async function getAdminDashboardData() {
       totalScansCount: 0,
       recentPatrolLogs: [],
       recentIncidents: [],
+    };
+  }
+}
+
+// --- LISTADO DE GUARDIAS CON ESTADO (usado por el panel de admin) ---
+
+export async function getGuardsWithStatus() {
+  try {
+    const guards = await db.user.findMany({
+      where: { role: 'GUARD' },
+      include: {
+        shifts: { where: { status: 'ACTIVE' }, take: 1 },
+        patrolLogs: { orderBy: { scannedAt: 'desc' }, take: 1 },
+      },
+    });
+
+    const result = guards.map((g) => ({
+      id: g.id,
+      name: g.name,
+      email: g.email,
+      isOnDuty: g.shifts.length > 0,
+      lastKnownLocation: g.patrolLogs[0]
+        ? { latitude: g.patrolLogs[0].latitude, longitude: g.patrolLogs[0].longitude }
+        : null,
+      lastKnownLocationTime: g.patrolLogs[0]?.scannedAt ?? null,
+    }));
+
+    return { success: true, guards: result };
+  } catch (error: any) {
+    return {
+      success: false,
+      error: error.message || 'Error al obtener guardias',
+      guards: [],
     };
   }
 }

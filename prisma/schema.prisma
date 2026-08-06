@@ -12,6 +12,8 @@ model User {
   email     String   @unique
   name      String
   role      String   @default("GUARD") // GUARD, SUPERVISOR, ADMIN
+  pin       String?  // 4-digit PIN for quick login (optional)
+  passwordHash String? // bcrypt hash (optional if using PIN only or external auth)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
