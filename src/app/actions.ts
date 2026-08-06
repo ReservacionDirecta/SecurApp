@@ -311,7 +311,7 @@ export async function endShiftAction(userId: string) {
 export async function getGuardDetailsAction(guardId: string) {
   try {
     const guard = await db.user.findUnique({
-      where: { id: guardId, role: 'GUARD' },
+      where: { id: guardId },
       include: {
         shifts: { orderBy: { startTime: 'desc' }, take: 10, include: { patrolLogs: { include: { checkpoint: true } } } },
         patrolLogs: { orderBy: { scannedAt: 'desc' }, take: 20, include: { checkpoint: true } },
@@ -431,7 +431,6 @@ export async function createIncidentAction(data: {
 export async function getGuardsWithStatus() {
   try {
     const guards = await db.user.findMany({
-      where: { role: 'GUARD' },
       include: {
         shifts: { where: { status: 'ACTIVE' }, take: 1 },
         patrolLogs: { orderBy: { scannedAt: 'desc' }, take: 1 },
@@ -442,6 +441,8 @@ export async function getGuardsWithStatus() {
       id: g.id,
       name: g.name,
       email: g.email,
+      role: g.role,
+      fotocheckUrl: g.fotocheckUrl,
       isOnDuty: g.shifts.length > 0,
       lastKnownLocation: g.patrolLogs[0]
         ? { latitude: g.patrolLogs[0].latitude, longitude: g.patrolLogs[0].longitude }
@@ -456,5 +457,309 @@ export async function getGuardsWithStatus() {
       error: error.message || 'Error al obtener guardias',
       guards: [],
     };
+  }
+}
+
+// --- ACCIONES DE PROPIEDADES ---
+
+// Listar todas las propiedades con sus checkpoints
+export async function getPropertiesAction() {
+  try {
+    const properties = await db.property.findMany({
+      orderBy: { createdAt: 'desc' },
+      include: { checkpoints: { orderBy: { createdAt: 'desc' } } },
+    });
+    return { success: true, properties };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al obtener propiedades', properties: [] };
+  }
+}
+
+// Obtener una propiedad por ID
+export async function getPropertyAction(id: string) {
+  try {
+    const property = await db.property.findUnique({
+      where: { id },
+      include: { checkpoints: { orderBy: { createdAt: 'desc' } } },
+    });
+    if (!property) return { success: false, error: 'Propiedad no encontrada' };
+    return { success: true, property };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al obtener propiedad' };
+  }
+}
+
+// Crear propiedad
+export async function createPropertyAction(data: {
+  name: string;
+  description?: string;
+  address?: string;
+  latitude?: number;
+  longitude?: number;
+}) {
+  try {
+    const property = await db.property.create({ data });
+    revalidatePath('/admin');
+    return { success: true, property };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al crear propiedad' };
+  }
+}
+
+// Actualizar propiedad
+export async function updatePropertyAction(id: string, data: {
+  name?: string;
+  description?: string;
+  address?: string;
+  latitude?: number;
+  longitude?: number;
+}) {
+  try {
+    const property = await db.property.update({ where: { id }, data });
+    revalidatePath('/admin');
+    return { success: true, property };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al actualizar propiedad' };
+  }
+}
+
+// Eliminar propiedad
+export async function deletePropertyAction(id: string) {
+  try {
+    // Desvincular checkpoints antes de eliminar
+    await db.checkpoint.updateMany({ where: { propertyId: id }, data: { propertyId: null } });
+    await db.property.delete({ where: { id } });
+    revalidatePath('/admin');
+    return { success: true };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al eliminar propiedad' };
+  }
+}
+
+// --- ACCIONES DE CHECKPOINTS ---
+
+// Crear checkpoint
+export async function createCheckpointAction(data: {
+  code: string;
+  name: string;
+  description?: string;
+  latitude?: number;
+  longitude?: number;
+  propertyId?: string;
+}) {
+  try {
+    const existing = await db.checkpoint.findUnique({ where: { code: data.code } });
+    if (existing) return { success: false, error: 'Ya existe un checkpoint con ese código' };
+    const checkpoint = await db.checkpoint.create({ data });
+    revalidatePath('/admin');
+    return { success: true, checkpoint };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al crear checkpoint' };
+  }
+}
+
+// Actualizar checkpoint
+export async function updateCheckpointAction(id: string, data: {
+  code?: string;
+  name?: string;
+  description?: string;
+  latitude?: number;
+  longitude?: number;
+  propertyId?: string | null;
+}) {
+  try {
+    if (data.code) {
+      const existing = await db.checkpoint.findFirst({ where: { code: data.code, NOT: { id } } });
+      if (existing) return { success: false, error: 'Ya existe otro checkpoint con ese código' };
+    }
+    const checkpoint = await db.checkpoint.update({ where: { id }, data });
+    revalidatePath('/admin');
+    return { success: true, checkpoint };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al actualizar checkpoint' };
+  }
+}
+
+// Eliminar checkpoint
+export async function deleteCheckpointAction(id: string) {
+  try {
+    await db.checkpoint.delete({ where: { id } });
+    revalidatePath('/admin');
+    return { success: true };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al eliminar checkpoint' };
+  }
+}
+
+// Vincular checkpoint a propiedad
+export async function linkCheckpointToPropertyAction(checkpointId: string, propertyId: string | null) {
+  try {
+    const checkpoint = await db.checkpoint.update({
+      where: { id: checkpointId },
+      data: { propertyId },
+    });
+    revalidatePath('/admin');
+    return { success: true, checkpoint };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al vincular checkpoint' };
+  }
+}
+
+// --- CRUD DE GUARDIAS ---
+
+export async function createGuardAction(data: {
+  email: string;
+  name: string;
+  password?: string;
+  pin?: string;
+  role?: string;
+  fotocheckUrl?: string;
+}) {
+  try {
+    const existing = await db.user.findUnique({ where: { email: data.email } });
+    if (existing) return { success: false, error: 'Ya existe un usuario con ese email' };
+    const passwordHash = data.password ? await hashPassword(data.password) : null;
+    const user = await db.user.create({
+      data: {
+        email: data.email,
+        name: data.name,
+        role: data.role || 'GUARD',
+        passwordHash,
+        pin: data.pin || null,
+        fotocheckUrl: data.fotocheckUrl || null,
+      },
+    });
+    revalidatePath('/admin');
+    return { success: true, user };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al crear guardia' };
+  }
+}
+
+export async function updateGuardAction(id: string, data: {
+  email?: string;
+  name?: string;
+  password?: string;
+  pin?: string;
+  role?: string;
+  fotocheckUrl?: string;
+}) {
+  try {
+    if (data.email) {
+      const existing = await db.user.findFirst({ where: { email: data.email, NOT: { id } } });
+      if (existing) return { success: false, error: 'Ya existe otro usuario con ese email' };
+    }
+    const updateData: any = {};
+    if (data.email) updateData.email = data.email;
+    if (data.name) updateData.name = data.name;
+    if (data.role) updateData.role = data.role;
+    if (data.pin !== undefined) updateData.pin = data.pin || null;
+    if (data.fotocheckUrl !== undefined) updateData.fotocheckUrl = data.fotocheckUrl || null;
+    if (data.password) updateData.passwordHash = await hashPassword(data.password);
+    const user = await db.user.update({ where: { id }, data: updateData });
+    revalidatePath('/admin');
+    return { success: true, user };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al actualizar guardia' };
+  }
+}
+
+export async function deleteGuardAction(id: string) {
+  try {
+    await db.user.delete({ where: { id } });
+    revalidatePath('/admin');
+    return { success: true };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al eliminar guardia' };
+  }
+}
+
+// --- INCIDENCIAS ---
+
+export async function getIncidentDetailAction(id: string) {
+  try {
+    const incident = await db.incident.findUnique({
+      where: { id },
+      include: { user: true },
+    });
+    if (!incident) return { success: false, error: 'Incidencia no encontrada' };
+    return { success: true, incident };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al obtener incidencia' };
+  }
+}
+
+export async function reviewIncidentAction(id: string, reviewNotes: string) {
+  try {
+    const incident = await db.incident.update({
+      where: { id },
+      data: { reviewed: true, reviewNotes, reviewedAt: new Date() },
+    });
+    revalidatePath('/admin');
+    return { success: true, incident };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al revisar incidencia' };
+  }
+}
+
+export async function unreviewIncidentAction(id: string) {
+  try {
+    const incident = await db.incident.update({
+      where: { id },
+      data: { reviewed: false, reviewNotes: null, reviewedAt: null },
+    });
+    revalidatePath('/admin');
+    return { success: true, incident };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al desmarcar incidencia' };
+  }
+}
+
+// --- NOTIFICACIONES / ACTIVIDAD RECIENTE ---
+
+export async function getRecentActivityAction(since?: string) {
+  try {
+    const sinceDate = since ? new Date(since) : new Date(Date.now() - 60 * 60 * 1000); // última hora por defecto
+    const [patrolLogs, incidents, assetLogs] = await Promise.all([
+      db.patrolLog.findMany({
+        where: { scannedAt: { gte: sinceDate } },
+        orderBy: { scannedAt: 'desc' },
+        include: { user: true, checkpoint: true },
+      }),
+      db.incident.findMany({
+        where: { createdAt: { gte: sinceDate } },
+        orderBy: { createdAt: 'desc' },
+        include: { user: true },
+      }),
+      db.assetLog.findMany({
+        where: { createdAt: { gte: sinceDate } },
+        orderBy: { createdAt: 'desc' },
+        include: { user: true, asset: true },
+      }),
+    ]);
+
+    // Merge and sort by time
+    const activity = [
+      ...patrolLogs.map((p) => ({ type: 'SCAN', time: p.scannedAt, text: `${p.user.name} escaneó ${p.checkpoint.name}`, id: p.id })),
+      ...incidents.map((i) => ({ type: 'INCIDENT', time: i.createdAt, text: `${i.user.name} reportó: ${i.title}`, id: i.id })),
+      ...assetLogs.map((a) => ({ type: 'ASSET', time: a.createdAt, text: `${a.user.name} ${a.action === 'CHECK_OUT' ? 'entregó' : 'recibió'} ${a.asset.name}`, id: a.id })),
+    ].sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
+
+    return { success: true, activity };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al obtener actividad', activity: [] };
+  }
+}
+
+// --- UBICACIÓN GPS DEL GUARDIA ---
+export async function getGuardLocationAction(userId: string) {
+  try {
+    const log = await db.patrolLog.findFirst({
+      where: { userId },
+      orderBy: { scannedAt: 'desc' },
+    });
+    return { success: true, location: log ? { lat: log.latitude, lng: log.longitude, time: log.scannedAt } : null };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al obtener ubicación' };
   }
 }

@@ -8,14 +8,15 @@ generator client {
 }
 
 model User {
-  id        String   @id @default(uuid())
-  email     String   @unique
-  name      String
-  role      String   @default("GUARD") // GUARD, SUPERVISOR, ADMIN
-  pin       String?  // 4-digit PIN for quick login (optional)
-  passwordHash String? // bcrypt hash (optional if using PIN only or external auth)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id           String    @id @default(uuid())
+  email        String    @unique
+  name         String
+  role         String    @default("GUARD") // GUARD, SUPERVISOR, ADMIN
+  pin          String?
+  passwordHash String?
+  fotocheckUrl String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   shifts     Shift[]
   patrolLogs PatrolLog[]
@@ -30,9 +31,24 @@ model Checkpoint {
   description String?
   latitude    Float?
   longitude   Float?
+  propertyId  String?
   createdAt   DateTime @default(now())
 
+  property   Property?  @relation(fields: [propertyId], references: [id])
   patrolLogs PatrolLog[]
+}
+
+model Property {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  address     String?
+  latitude    Float?
+  longitude   Float?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  checkpoints Checkpoint[]
 }
 
 model Shift {
@@ -62,15 +78,19 @@ model PatrolLog {
 }
 
 model Incident {
-  id          String   @id @default(uuid())
+  id          String    @id @default(uuid())
   userId      String
   title       String
   description String
-  severity    String   @default("MEDIUM") // LOW, MEDIUM, HIGH, CRITICAL
+  severity    String    @default("MEDIUM")
   imageUrl    String?
   latitude    Float?
   longitude   Float?
-  createdAt   DateTime @default(now())
+  reviewed    Boolean   @default(false)
+  reviewNotes String?
+  reviewedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   user User @relation(fields: [userId], references: [id])
 }
