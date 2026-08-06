@@ -10,7 +10,8 @@
     "build": "prisma generate && next build",
     "db:push": "prisma db push",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "vitest run"
   },
   "dependencies": {
     "@prisma/client": "5.22.0",
@@ -40,6 +41,7 @@
     "eslint-config-next": "16.3.0",
     "prisma": "5.22.0",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^4.1.10"
   }
 }

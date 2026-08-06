@@ -1,14 +1,15 @@
 'use client';
 
 import { useEffect, useState, useCallback, useRef } from 'react';
+import { getCurrentUserAction, logoutAction } from '@/lib/actions/auth';
+import { getShiftsAction, getGuardLocationAction, endShiftAction } from '@/lib/actions/patrol';
+import { getIncidentsAction, getIncidentDetailAction, reviewIncidentAction, unreviewIncidentAction } from '@/lib/actions/incidents';
+import { getAssetsAction } from '@/lib/actions/assets';
 import {
   getGuardsWithStatus,
   getAdminDashboardData,
   getGuardDetailsAction,
-  getIncidentsAction,
-  getAssetsAction,
   getCheckpointsAction,
-  getShiftsAction,
   getPropertiesAction,
   getPropertyAction,
   createPropertyAction,
@@ -20,15 +21,8 @@ import {
   createGuardAction,
   updateGuardAction,
   deleteGuardAction,
-  getIncidentDetailAction,
-  reviewIncidentAction,
-  unreviewIncidentAction,
   getRecentActivityAction,
-  getGuardLocationAction,
-  endShiftAction,
-  getCurrentUserAction,
-  logoutAction,
-} from '@/app/actions';
+} from '@/lib/actions/admin';
 import { useRouter } from 'next/navigation';
 import dynamic from 'next/dynamic';
 
@@ -2029,8 +2023,8 @@ export default function AdminPage() {
 
               <div className="max-h-60 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100">
                 {selectedCheckpoint.patrolLogs && selectedCheckpoint.patrolLogs.length > 0 ? (
-                  selectedCheckpoint.patrolLogs.map((log: any) => (
-                    <div key={log.id || Math.random()} className="p-3 bg-white flex items-center justify-between text-xs">
+                  selectedCheckpoint.patrolLogs.map((log: any, idx: number) => (
+                    <div key={log.id || `log-${idx}`} className="p-3 bg-white flex items-center justify-between text-xs">
                       <div>
                         <p className="font-bold text-slate-800">{log.user?.name || 'Guardia'}</p>
                         <p className="text-[11px] text-slate-500 font-mono">

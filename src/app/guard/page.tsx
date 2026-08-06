@@ -3,7 +3,10 @@
 import { useState, useTransition, useEffect, useCallback } from 'react';
 import QRScanner from '@/components/QRScanner';
 import SignaturePad from '@/components/SignaturePad';
-import { logPatrolScanAction, createIncidentAction, logAssetTransferAction, getCurrentUserAction, logoutAction, endShiftAction, getActiveShiftAction, startShiftAction } from '@/app/actions';
+import { getCurrentUserAction, logoutAction } from '@/lib/actions/auth';
+import { logPatrolScanAction, endShiftAction, getActiveShiftAction, startShiftAction } from '@/lib/actions/patrol';
+import { createIncidentAction } from '@/lib/actions/incidents';
+import { logAssetTransferAction } from '@/lib/actions/assets';
 import { useRouter } from 'next/navigation';
 import { Shield, QrCode, PenTool, AlertTriangle, CheckCircle, MapPin, Loader2, PackageCheck, Camera, LogOut, Play, Square } from 'lucide-react';
 
