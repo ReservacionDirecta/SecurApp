@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useTransition, useEffect } from 'react';
+import { useState, useTransition, useEffect, useCallback } from 'react';
 import QRScanner from '@/components/QRScanner';
 import SignaturePad from '@/components/SignaturePad';
-import { logPatrolScanAction, createIncidentAction, logAssetTransferAction, getCurrentUserAction } from '@/app/actions';
-import { Shield, QrCode, PenTool, AlertTriangle, CheckCircle, MapPin, Loader2, PackageCheck, Camera } from 'lucide-react';
+import { logPatrolScanAction, createIncidentAction, logAssetTransferAction, getCurrentUserAction, logoutAction, endShiftAction } from '@/app/actions';
+import { useRouter } from 'next/navigation';
+import { Shield, QrCode, PenTool, AlertTriangle, CheckCircle, MapPin, Loader2, PackageCheck, Camera, LogOut } from 'lucide-react';
 
 export default function GuardDashboard() {
   const [activeTab, setActiveTab] = useState<'patrol' | 'signature' | 'incident'>('patrol');
@@ -32,8 +33,6 @@ export default function GuardDashboard() {
       if (result.success && result.user) {
         setCurrentUser(result.user);
       } else {
-        // If no user, redirect to login (handled by middleware, but we can also do it here)
-        // We'll rely on middleware for now, but set currentUser to null.
         setCurrentUser(null);
       }
       setIsLoadingUser(false);
@@ -42,23 +41,30 @@ export default function GuardDashboard() {
     fetchCurrentUser();
   }, []);
 
-  const captureGPS = (silent = false) => {
-    if (navigator.geolocation) {
+  // Función robusta para capturar GPS
+  const captureGPS = useCallback((silent = false) => {
+    if (typeof window !== 'undefined' && 'geolocation' in navigator) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           setLocation({ lat: pos.coords.latitude, lng: pos.coords.longitude });
           if (!silent) setStatusMessage({ text: 'GPS actualizado.', type: 'success' });
         },
         (err) => {
-          setLocation({ lat: 19.4326, lng: -99.1332 });
-          if (!silent) setStatusMessage({ text: `GPS: ${err.message}`, type: 'success' });
+          // Fallback a coordenadas por defecto si no hay señal o permiso
+          setLocation((prev) => prev || { lat: 19.4326, lng: -99.1332 });
+          if (!silent) setStatusMessage({ text: `GPS: ${err.message}`, type: 'error' });
         },
-        { enableHighAccuracy: true, timeout: 5000 }
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
       );
     } else {
       setLocation({ lat: 19.4326, lng: -99.1332 });
     }
-  };
+  }, []);
+
+  // Captura automática de GPS al montar la vista / refrescar la web
+  useEffect(() => {
+    captureGPS(true);
+  }, [captureGPS]);
 
   const handlePhotoCapture = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -72,7 +78,7 @@ export default function GuardDashboard() {
   };
 
   const handleQRScan = async (code: string) => {
-    if (!currentUser) return; // Guard against null
+    if (!currentUser) return;
     setIsPending(true);
     const lat = location?.lat || 19.4326;
     const lng = location?.lng || -99.1332;
@@ -136,23 +142,21 @@ export default function GuardDashboard() {
     }
   };
 
-  // If we are still loading the user, show a loading indicator or redirect to login?
-  // We'll show a loading message in the header for now.
   if (isLoadingUser) {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center">
-        <div className="text-slate-100">Cargando sesión...</div>
+        <div className="text-slate-100 flex items-center gap-2">
+          <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
+          <span>Cargando sesión...</span>
+        </div>
       </div>
     );
   }
 
-  // If after loading we have no user, we should redirect to login (middleware should handle it, but just in case)
   if (!currentUser) {
-    // We can't do a redirect in a client component without using router, but we can use useRouter from next/navigation
-    // However, to avoid extra imports, we'll rely on middleware. We'll show a message.
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center">
-        <div className="text-slate-100">Sesión no válida. Redirigiendo al inicio de sesión...</div>
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
+        <div className="text-slate-100 text-center">Sesión no válida. Redirigiendo al inicio de sesión...</div>
       </div>
     );
   }
@@ -166,9 +170,7 @@ export default function GuardDashboard() {
           <span className="font-bold text-lg tracking-wide text-white">SecurApp</span>
         </div>
         <div className="flex items-center gap-2">
-          <span className={`
-            bg-emerald-500/10 text-emerald-400 text-xs px-2.5 py-1 rounded-full border border-emerald-500/20 font-medium
-          `}>
+          <span className="bg-emerald-500/10 text-emerald-400 text-xs px-2.5 py-1 rounded-full border border-emerald-500/20 font-medium">
             Guardia: {currentUser.name} ({currentUser.role})
           </span>
         </div>
@@ -196,7 +198,7 @@ export default function GuardDashboard() {
           <div className="flex items-center gap-3">
             <MapPin className="w-5 h-5 text-sky-400 flex-shrink-0 animate-pulse" />
             <div>
-              <p className="text-xs text-slate-400 font-medium">Ubicación GPS Guardia</p>
+              <p className="text-xs text-slate-400 font-medium">Ubicación GPS Guardia (Auto)</p>
               <p className="text-xs font-semibold text-slate-200 mt-0.5">
                 {location ? `${location.lat.toFixed(4)}, ${location.lng.toFixed(4)}` : 'Obteniendo GPS...'}
               </p>

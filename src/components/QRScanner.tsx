@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { Html5Qrcode, Html5QrcodeCameraScanConfig } from 'html5-qrcode';
-import { QrCode, Camera, CheckCircle2, ShieldCheck, Zap, RefreshCw, SwitchCamera, AlertCircle } from 'lucide-react';
+import { QrCode, Camera, CheckCircle2, ShieldCheck, Zap, SwitchCamera, AlertCircle, RefreshCw } from 'lucide-react';
 
 interface QRScannerProps {
   onScanSuccess: (decodedText: string) => void;
@@ -23,7 +23,7 @@ export default function QRScanner({ onScanSuccess, onScanError }: QRScannerProps
 
   const html5QrcodeRef = useRef<Html5Qrcode | null>(null);
 
-  // Formatear etiquetas de cámara para guardias (ej. "Cámara Trasera 1", "Cámara Frontal")
+  // Formatear nombres de cámaras para el guardia
   const formatCameraLabel = (label: string, index: number): string => {
     const lower = label.toLowerCase();
     if (lower.includes('back') || lower.includes('rear') || lower.includes('trasera') || lower.includes('environment')) {
@@ -38,77 +38,84 @@ export default function QRScanner({ onScanSuccess, onScanError }: QRScannerProps
     return label.length > 25 ? `${label.substring(0, 25)}...` : label || `Cámara ${index + 1}`;
   };
 
-  // Inicializar lista de cámaras al cargar el componente
-  useEffect(() => {
-    Html5Qrcode.getCameras()
-      .then((devices) => {
-        if (devices && devices.length > 0) {
-          const formattedDevices = devices.map((d, i) => ({
-            id: d.id,
-            label: formatCameraLabel(d.label, i),
-          }));
+  // Cargar lista de dispositivos
+  const loadCameras = useCallback(async () => {
+    try {
+      setScanError(null);
+      const devices = await Html5Qrcode.getCameras();
+      if (devices && devices.length > 0) {
+        const formattedDevices = devices.map((d, i) => ({
+          id: d.id,
+          label: formatCameraLabel(d.label, i),
+        }));
+        setCameras(formattedDevices);
 
-          setCameras(formattedDevices);
+        // Priorizar cámara trasera
+        const backCamera = devices.find(
+          (d) =>
+            d.label.toLowerCase().includes('back') ||
+            d.label.toLowerCase().includes('rear') ||
+            d.label.toLowerCase().includes('environment') ||
+            d.label.toLowerCase().includes('trasera')
+        );
 
-          // Seleccionar por defecto la cámara trasera si está disponible
-          const backCamera = devices.find(
-            (d) =>
-              d.label.toLowerCase().includes('back') ||
-              d.label.toLowerCase().includes('rear') ||
-              d.label.toLowerCase().includes('environment') ||
-              d.label.toLowerCase().includes('trasera')
-          );
-
-          const defaultId = backCamera ? backCamera.id : devices[devices.length - 1].id;
-          setSelectedCameraId(defaultId);
-        } else {
-          setScanError('No se encontraron cámaras disponibles en este dispositivo.');
-        }
-      })
-      .catch((err) => {
-        setScanError('Permiso de cámara no concedido o no disponible.');
-      });
+        const defaultId = backCamera ? backCamera.id : devices[0].id;
+        setSelectedCameraId((prev) => prev || defaultId);
+      } else {
+        setScanError('No se detectaron cámaras en este dispositivo.');
+      }
+    } catch (err: any) {
+      setScanError('Presiona "Activar Cámara" y otorga los permisos necesarios.');
+    }
   }, []);
 
-  // Iniciar / cambiar cámara de escaneo cuando cambia selectedCameraId
+  useEffect(() => {
+    loadCameras();
+  }, [loadCameras]);
+
+  // Manejo de la cámara seleccionada
   useEffect(() => {
     if (!selectedCameraId) return;
 
-    const qrCodeId = 'qr-reader-container';
+    const qrContainerId = 'qr-reader-container';
 
-    if (!html5QrcodeRef.current) {
-      html5QrcodeRef.current = new Html5Qrcode(qrCodeId);
-    }
+    let isMounted = true;
 
-    const config: Html5QrcodeCameraScanConfig = {
-      fps: 15,
-      qrbox: (viewfinderWidth, viewfinderHeight) => {
-        const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
-        const qrboxSize = Math.floor(minEdge * 0.75);
-        return { width: qrboxSize, height: qrboxSize };
-      },
-      aspectRatio: 1.0,
-    };
-
-    const startScanner = async () => {
+    const startCamera = async () => {
       try {
-        if (html5QrcodeRef.current?.isScanning) {
-          await html5QrcodeRef.current.stop();
+        setScanError(null);
+
+        // Si ya había un scanner instanciado, detenerlo primero antes de reusar
+        if (html5QrcodeRef.current) {
+          if (html5QrcodeRef.current.isScanning) {
+            await html5QrcodeRef.current.stop();
+          }
+          html5QrcodeRef.current.clear();
         }
 
-        await html5QrcodeRef.current?.start(
+        html5QrcodeRef.current = new Html5Qrcode(qrContainerId);
+
+        const config: Html5QrcodeCameraScanConfig = {
+          fps: 15,
+          qrbox: (viewfinderWidth, viewfinderHeight) => {
+            const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
+            const qrboxSize = Math.floor(minEdge * 0.75);
+            return { width: qrboxSize, height: qrboxSize };
+          },
+          aspectRatio: 1.0,
+        };
+
+        await html5QrcodeRef.current.start(
           selectedCameraId,
           config,
           (decodedText) => {
+            if (!isMounted) return;
             setLastScanned(decodedText);
-
-            // Feedback táctil/vibración si el dispositivo lo soporta
             if (typeof window !== 'undefined' && 'vibrate' in navigator) {
               try {
                 navigator.vibrate(100);
               } catch (e) {}
             }
-
             onScanSuccess(decodedText);
           },
           (errorMessage) => {
@@ -116,19 +123,25 @@ export default function QRScanner({ onScanSuccess, onScanError }: QRScannerProps
           }
         );
 
-        setIsScanning(true);
-        setScanError(null);
+        if (isMounted) {
+          setIsScanning(true);
+        }
       } catch (err: any) {
-        setIsScanning(false);
-        setScanError('Error al iniciar la cámara seleccionada.');
+        if (isMounted) {
+          setIsScanning(false);
+          setScanError('No se pudo acceder a la cámara. Revisa que no esté usada por otra app.');
+        }
       }
     };
 
-    startScanner();
+    startCamera();
 
     return () => {
-      if (html5QrcodeRef.current?.isScanning) {
-        html5QrcodeRef.current.stop().catch(() => {});
+      isMounted = false;
+      if (html5QrcodeRef.current) {
+        if (html5QrcodeRef.current.isScanning) {
+          html5QrcodeRef.current.stop().catch(() => {});
+        }
       }
     };
   }, [selectedCameraId, onScanSuccess, onScanError]);
@@ -204,9 +217,16 @@ export default function QRScanner({ onScanSuccess, onScanError }: QRScannerProps
           <div id="qr-reader-container" className="w-full"></div>
 
           {scanError && (
-            <div className="absolute inset-0 p-4 bg-slate-950/90 flex flex-col items-center justify-center text-center gap-2 text-red-400">
-              <AlertCircle className="w-8 h-8" />
-              <p className="text-xs font-semibold">{scanError}</p>
+            <div className="absolute inset-0 p-4 bg-slate-950/95 flex flex-col items-center justify-center text-center gap-2 text-slate-200 z-20">
+              <AlertCircle className="w-8 h-8 text-amber-400" />
+              <p className="text-xs font-semibold text-slate-300">{scanError}</p>
+              <button
+                onClick={loadCameras}
+                className="mt-2 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Reintentar Permisos</span>
+              </button>
             </div>
           )}
         </div>
