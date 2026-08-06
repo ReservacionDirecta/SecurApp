@@ -1,68 +1,144 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Html5QrcodeScanner } from 'html5-qrcode';
-import { QrCode, Camera, CheckCircle2, ShieldCheck, Zap, AlertCircle } from 'lucide-react';
+import { Html5Qrcode, Html5QrcodeCameraScanConfig } from 'html5-qrcode';
+import { QrCode, Camera, CheckCircle2, ShieldCheck, Zap, RefreshCw, SwitchCamera, AlertCircle } from 'lucide-react';
 
 interface QRScannerProps {
   onScanSuccess: (decodedText: string) => void;
   onScanError?: (errorMessage: string) => void;
 }
 
+interface CameraDevice {
+  id: string;
+  label: string;
+}
+
 export default function QRScanner({ onScanSuccess, onScanError }: QRScannerProps) {
-  const scannerRef = useRef<Html5QrcodeScanner | null>(null);
-  const [isScanning, setIsScanning] = useState(false);
+  const [cameras, setCameras] = useState<CameraDevice[]>([]);
+  const [selectedCameraId, setSelectedCameraId] = useState<string>('');
+  const [isScanning, setIsScanning] = useState<boolean>(false);
   const [lastScanned, setLastScanned] = useState<string | null>(null);
+  const [scanError, setScanError] = useState<string | null>(null);
 
+  const html5QrcodeRef = useRef<Html5Qrcode | null>(null);
+
+  // Formatear etiquetas de cámara para guardias (ej. "Cámara Trasera 1", "Cámara Frontal")
+  const formatCameraLabel = (label: string, index: number): string => {
+    const lower = label.toLowerCase();
+    if (lower.includes('back') || lower.includes('rear') || lower.includes('trasera') || lower.includes('environment')) {
+      return `Cámara Trasera ${cameras.length > 1 ? index + 1 : ''}`.trim();
+    }
+    if (lower.includes('front') || lower.includes('frontal') || lower.includes('user') || lower.includes('selfie')) {
+      return `Cámara Frontal ${cameras.length > 1 ? index + 1 : ''}`.trim();
+    }
+    if (lower.includes('integrated') || lower.includes('webcam')) {
+      return `Cámara Integrada (${index + 1})`;
+    }
+    return label.length > 25 ? `${label.substring(0, 25)}...` : label || `Cámara ${index + 1}`;
+  };
+
+  // Inicializar lista de cámaras al cargar el componente
   useEffect(() => {
-    // Configuración optimizada para lectura ultra-rápida y limpia
-    scannerRef.current = new Html5QrcodeScanner(
-      'qr-reader',
-      {
-        fps: 15,
-        qrbox: (viewfinderWidth, viewfinderHeight) => {
-          const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
-          const qrboxSize = Math.floor(minEdge * 0.75);
-          return { width: qrboxSize, height: qrboxSize };
-        },
-        aspectRatio: 1.0,
-        showTorchButtonIfSupported: true,
-      },
-      /* verbose= */ false
-    );
+    Html5Qrcode.getCameras()
+      .then((devices) => {
+        if (devices && devices.length > 0) {
+          const formattedDevices = devices.map((d, i) => ({
+            id: d.id,
+            label: formatCameraLabel(d.label, i),
+          }));
 
-    scannerRef.current.render(
-      (decodedText) => {
-        setIsScanning(false);
-        setLastScanned(decodedText);
-        
-        // Feedback táctil/vibración si el dispositivo lo soporta
-        if (typeof window !== 'undefined' && 'vibrate' in navigator) {
-          try {
-            navigator.vibrate(100);
-          } catch (e) {
-            // Ignorar si no está permitido
+          setCameras(formattedDevices);
+
+          // Seleccionar por defecto la cámara trasera si está disponible
+          const backCamera = devices.find(
+            (d) =>
+              d.label.toLowerCase().includes('back') ||
+              d.label.toLowerCase().includes('rear') ||
+              d.label.toLowerCase().includes('environment') ||
+              d.label.toLowerCase().includes('trasera')
+          );
+
+          const defaultId = backCamera ? backCamera.id : devices[devices.length - 1].id;
+          setSelectedCameraId(defaultId);
+        } else {
+          setScanError('No se encontraron cámaras disponibles en este dispositivo.');
+        }
+      })
+      .catch((err) => {
+        setScanError('Permiso de cámara no concedido o no disponible.');
+      });
+  }, []);
+
+  // Iniciar / cambiar cámara de escaneo cuando cambia selectedCameraId
+  useEffect(() => {
+    if (!selectedCameraId) return;
+
+    const qrCodeId = 'qr-reader-container';
+
+    if (!html5QrcodeRef.current) {
+      html5QrcodeRef.current = new Html5Qrcode(qrCodeId);
+    }
+
+    const config: Html5QrcodeCameraScanConfig = {
+      fps: 15,
+      qrbox: (viewfinderWidth, viewfinderHeight) => {
+        const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
+        const qrboxSize = Math.floor(minEdge * 0.75);
+        return { width: qrboxSize, height: qrboxSize };
+      },
+      aspectRatio: 1.0,
+    };
+
+    const startScanner = async () => {
+      try {
+        if (html5QrcodeRef.current?.isScanning) {
+          await html5QrcodeRef.current.stop();
+        }
+
+        await html5QrcodeRef.current?.start(
+          selectedCameraId,
+          config,
+          (decodedText) => {
+            setLastScanned(decodedText);
+
+            // Feedback táctil/vibración si el dispositivo lo soporta
+            if (typeof window !== 'undefined' && 'vibrate' in navigator) {
+              try {
+                navigator.vibrate(100);
+              } catch (e) {}
+            }
+
+            onScanSuccess(decodedText);
+          },
+          (errorMessage) => {
+            if (onScanError) onScanError(errorMessage);
           }
-        }
+        );
 
-        if (scannerRef.current) {
-          scannerRef.current.clear().catch(() => {});
-        }
-        onScanSuccess(decodedText);
-      },
-      (error) => {
-        if (onScanError) onScanError(error);
-      }
-    );
-
-    setIsScanning(true);
-
-    return () => {
-      if (scannerRef.current) {
-        scannerRef.current.clear().catch(() => {});
+        setIsScanning(true);
+        setScanError(null);
+      } catch (err: any) {
+        setIsScanning(false);
+        setScanError('Error al iniciar la cámara seleccionada.');
       }
     };
-  }, [onScanSuccess, onScanError]);
+
+    startScanner();
+
+    return () => {
+      if (html5QrcodeRef.current?.isScanning) {
+        html5QrcodeRef.current.stop().catch(() => {});
+      }
+    };
+  }, [selectedCameraId, onScanSuccess, onScanError]);
+
+  const handleSwitchCamera = () => {
+    if (cameras.length < 2) return;
+    const currentIndex = cameras.findIndex((c) => c.id === selectedCameraId);
+    const nextIndex = (currentIndex + 1) % cameras.length;
+    setSelectedCameraId(cameras[nextIndex].id);
+  };
 
   return (
     <div className="w-full flex flex-col items-center justify-center p-5 bg-slate-900/90 border border-slate-800 rounded-3xl shadow-2xl backdrop-blur-md text-white transition-all">
@@ -81,16 +157,58 @@ export default function QRScanner({ onScanSuccess, onScanError }: QRScannerProps
         <div className="flex items-center gap-1.5 bg-slate-800/80 px-2.5 py-1 rounded-full border border-slate-700/60">
           <span className={`w-2 h-2 rounded-full ${isScanning ? 'bg-emerald-400 animate-ping' : 'bg-slate-500'}`} />
           <span className="text-[10px] font-semibold tracking-wider text-slate-300 uppercase">
-            {isScanning ? 'Cámara Activa' : 'Pausado'}
+            {isScanning ? 'Cámara Activa' : 'Detenido'}
           </span>
         </div>
+      </div>
+
+      {/* Selector Personalizado de Cámaras */}
+      <div className="w-full mb-3 flex items-center gap-2">
+        <div className="relative flex-1">
+          <select
+            value={selectedCameraId}
+            onChange={(e) => setSelectedCameraId(e.target.value)}
+            disabled={cameras.length === 0}
+            className="w-full bg-slate-950 border border-slate-700/80 text-slate-200 text-xs rounded-xl px-3 py-2.5 pr-8 appearance-none focus:outline-none focus:border-emerald-500 font-medium shadow-sm transition"
+          >
+            {cameras.length === 0 ? (
+              <option value="">Buscando cámaras disponibles...</option>
+            ) : (
+              cameras.map((cam) => (
+                <option key={cam.id} value={cam.id}>
+                  📷 {cam.label}
+                </option>
+              ))
+            )}
+          </select>
+          <div className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-slate-400">
+            <Camera className="w-4 h-4" />
+          </div>
+        </div>
+
+        {cameras.length > 1 && (
+          <button
+            onClick={handleSwitchCamera}
+            title="Alternar Cámara"
+            className="p-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-400 rounded-xl transition flex items-center justify-center shadow-sm"
+          >
+            <SwitchCamera className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
       {/* Visor Didáctico con Guías Visuales */}
       <div className="relative w-full max-w-sm flex flex-col items-center">
         {/* Marco de Cámara Limpio */}
-        <div className="w-full rounded-2xl overflow-hidden border border-slate-700/80 bg-slate-950 shadow-inner relative">
-          <div id="qr-reader" className="w-full"></div>
+        <div className="w-full rounded-2xl overflow-hidden border border-slate-700/80 bg-slate-950 shadow-inner relative min-h-[250px] flex items-center justify-center">
+          <div id="qr-reader-container" className="w-full"></div>
+
+          {scanError && (
+            <div className="absolute inset-0 p-4 bg-slate-950/90 flex flex-col items-center justify-center text-center gap-2 text-red-400">
+              <AlertCircle className="w-8 h-8" />
+              <p className="text-xs font-semibold">{scanError}</p>
+            </div>
+          )}
         </div>
 
         {/* Guía didáctica para el guardia */}
