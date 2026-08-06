@@ -153,35 +153,6 @@ export async function logPatrolScanAction(data: {
   }
 }
 
-export async function createIncidentAction(data: {
-  userId: string;
-  title: string;
-  description: string;
-  severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
-  latitude?: number;
-  longitude?: number;
-}) {
-  try {
-    const user = await getUserById(data.userId);
-
-    const incident = await db.incident.create({
-      data: {
-        userId: user.id,
-        title: data.title,
-        description: data.description,
-        severity: data.severity,
-        latitude: data.latitude,
-        longitude: data.longitude,
-      },
-    });
-
-    revalidatePath('/admin');
-    return { success: true, incident };
-  } catch (error: any) {
-    return { success: false, error: error.message || 'Error al reportar incidencia.' };
-  }
-}
-
 export async function logAssetTransferAction(data: {
   userId: string;
   assetSerialNumber: string;
@@ -275,6 +246,152 @@ export async function getAdminDashboardData() {
       recentPatrolLogs: [],
       recentIncidents: [],
     };
+  }
+}
+
+// --- ACCIONES ADICIONALES ---
+
+// Finalizar turno activo del guardia
+export async function endShiftAction(userId: string) {
+  try {
+    const user = await getUserById(userId);
+    const activeShift = await db.shift.findFirst({
+      where: { userId: user.id, status: 'ACTIVE' },
+    });
+
+    if (!activeShift) {
+      return { success: false, error: 'No hay turno activo para finalizar' };
+    }
+
+    await db.shift.update({
+      where: { id: activeShift.id },
+      data: { status: 'COMPLETED', endTime: new Date() },
+    });
+
+    revalidatePath('/admin');
+    revalidatePath('/guard');
+    return { success: true };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al finalizar turno' };
+  }
+}
+
+// Detalles de un guardia (para "Ver Perfil" en admin)
+export async function getGuardDetailsAction(guardId: string) {
+  try {
+    const guard = await db.user.findUnique({
+      where: { id: guardId, role: 'GUARD' },
+      include: {
+        shifts: { orderBy: { startTime: 'desc' }, take: 10 },
+        patrolLogs: { orderBy: { scannedAt: 'desc' }, take: 20, include: { checkpoint: true } },
+        incidents: { orderBy: { createdAt: 'desc' }, take: 20 },
+        assetLogs: { orderBy: { createdAt: 'desc' }, take: 20, include: { asset: true } },
+      },
+    });
+
+    if (!guard) {
+      return { success: false, error: 'Guardia no encontrado' };
+    }
+
+    return { success: true, guard };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al obtener detalles' };
+  }
+}
+
+// Listar todas las incidencias (admin)
+export async function getIncidentsAction() {
+  try {
+    const incidents = await db.incident.findMany({
+      orderBy: { createdAt: 'desc' },
+      include: { user: true },
+    });
+    return { success: true, incidents };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al obtener incidencias', incidents: [] };
+  }
+}
+
+// Listar todos los activos (admin)
+export async function getAssetsAction() {
+  try {
+    const assets = await db.asset.findMany({
+      orderBy: { createdAt: 'desc' },
+      include: {
+        assetLogs: { orderBy: { createdAt: 'desc' }, take: 5, include: { user: true } },
+      },
+    });
+    return { success: true, assets };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al obtener activos', assets: [] };
+  }
+}
+
+// Listar todos los checkpoints (admin)
+export async function getCheckpointsAction() {
+  try {
+    const checkpoints = await db.checkpoint.findMany({
+      orderBy: { createdAt: 'desc' },
+      include: { patrolLogs: { orderBy: { scannedAt: 'desc' }, take: 1 } },
+    });
+    return { success: true, checkpoints };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al obtener checkpoints', checkpoints: [] };
+  }
+}
+
+// Lista de turnos (admin) con filtros
+export async function getShiftsAction(filter: { status?: string; userId?: string } = {}) {
+  try {
+    const where: any = {};
+    if (filter.status) where.status = filter.status;
+    if (filter.userId) where.userId = filter.userId;
+
+    const shifts = await db.shift.findMany({
+      where,
+      orderBy: { startTime: 'desc' },
+      include: { user: true, patrolLogs: { include: { checkpoint: true } } },
+    });
+    return { success: true, shifts };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al obtener turnos', shifts: [] };
+  }
+}
+
+// Actualizar createIncidentAction para aceptar foto (base64 → subir a storage o guardar como data URL)
+// Por simplicidad guardamos base64 en imageUrl (o podrías integrar S3/Cloudinary)
+export async function createIncidentAction(data: {
+  userId: string;
+  title: string;
+  description: string;
+  severity: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  latitude?: number;
+  longitude?: number;
+  imageBase64?: string;
+}) {
+  try {
+    const user = await getUserById(data.userId);
+
+    // Si hay imagen base64, la guardamos como data URL (o podrías subir a storage)
+    // Nota: para producción, usa S3/Cloudinary y guarda la URL
+    const imageUrl = data.imageBase64 || undefined;
+
+    const incident = await db.incident.create({
+      data: {
+        userId: user.id,
+        title: data.title,
+        description: data.description,
+        severity: data.severity,
+        latitude: data.latitude,
+        longitude: data.longitude,
+        imageUrl,
+      },
+    });
+
+    revalidatePath('/admin');
+    return { success: true, incident };
+  } catch (error: any) {
+    return { success: false, error: error.message || 'Error al reportar incidencia.' };
   }
 }
 

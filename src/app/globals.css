@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #020617;
+  --foreground: #f8fafc;
 }
 
 @theme inline {
@@ -12,15 +12,65 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+}
+
+/* Custom Overrides for html5-qrcode UI to blend seamlessly with dark mode */
+#qr-reader {
+  border: none !important;
+}
+
+#qr-reader img[alt="Info icon"],
+#qr-reader img[alt="Camera menu icon"] {
+  display: none !important;
+}
+
+#qr-reader__scan_region {
+  background: #090d16 !important;
+  border-radius: 1rem !important;
+  overflow: hidden !important;
+}
+
+#qr-reader__scan_region video {
+  object-fit: cover !important;
+  border-radius: 0.75rem !important;
+}
+
+#qr-reader__dashboard {
+  padding: 0.75rem 0.5rem !important;
+}
+
+#qr-reader__dashboard_section_csr button,
+#qr-reader__dashboard_section_swaplink {
+  background-color: #059669 !important;
+  color: #ffffff !important;
+  border: none !important;
+  padding: 0.6rem 1.25rem !important;
+  border-radius: 0.75rem !important;
+  font-weight: 600 !important;
+  font-size: 0.875rem !important;
+  cursor: pointer !important;
+  transition: all 0.2s ease !important;
+  box-shadow: 0 4px 12px rgba(5, 150, 105, 0.25) !important;
+  margin-top: 0.5rem !important;
+}
+
+#qr-reader__dashboard_section_csr button:hover {
+  background-color: #10b981 !important;
+}
+
+#qr-reader__status_span {
+  background-color: rgba(30, 41, 59, 0.8) !important;
+  color: #94a3b8 !important;
+  border-radius: 0.5rem !important;
+  font-size: 0.75rem !important;
+  padding: 0.25rem 0.75rem !important;
+}
+
+#qr-reader__header_message {
+  color: #94a3b8 !important;
+  font-size: 0.875rem !important;
 }
