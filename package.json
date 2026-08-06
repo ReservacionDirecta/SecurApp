@@ -1,14 +1,15 @@
 {
-  "name": "temp-app",
+  "name": "securapp",
   "version": "0.1.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "prisma generate && prisma db push && next build",
     "start": "next start",
     "lint": "eslint"
   },
   "dependencies": {
+    "@prisma/client": "5.22.0",
     "@types/react-signature-canvas": "^1.0.7",
     "html5-qrcode": "^2.3.8",
     "lucide-react": "^1.28.0",
@@ -18,7 +19,6 @@
     "react-signature-canvas": "^1.1.0-alpha.2"
   },
   "devDependencies": {
-    "@prisma/client": "5.22.0",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
