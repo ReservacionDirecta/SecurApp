@@ -78,22 +78,29 @@ export default function QRScanner({ onScanSuccess, onScanError }: QRScannerProps
     if (!selectedCameraId) return;
 
     const qrContainerId = 'qr-reader-container';
-
     let isMounted = true;
+    let scannerInstance: Html5Qrcode | null = null;
 
     const startCamera = async () => {
       try {
         setScanError(null);
 
-        // Si ya había un scanner instanciado, detenerlo primero antes de reusar
+        // Si ya había un scanner instanciado, detenerlo limpiamente
         if (html5QrcodeRef.current) {
-          if (html5QrcodeRef.current.isScanning) {
-            await html5QrcodeRef.current.stop();
+          try {
+            if (html5QrcodeRef.current.isScanning) {
+              await html5QrcodeRef.current.stop();
+            }
+            html5QrcodeRef.current.clear();
+          } catch (e) {
+            // Ignorar errores al detener la cámara previa
           }
-          html5QrcodeRef.current.clear();
         }
 
-        html5QrcodeRef.current = new Html5Qrcode(qrContainerId);
+        if (!isMounted) return;
+
+        scannerInstance = new Html5Qrcode(qrContainerId);
+        html5QrcodeRef.current = scannerInstance;
 
         const config: Html5QrcodeCameraScanConfig = {
           fps: 15,
@@ -105,7 +112,7 @@ export default function QRScanner({ onScanSuccess, onScanError }: QRScannerProps
           aspectRatio: 1.0,
         };
 
-        await html5QrcodeRef.current.start(
+        await scannerInstance.start(
           selectedCameraId,
           config,
           (decodedText) => {
@@ -125,8 +132,15 @@ export default function QRScanner({ onScanSuccess, onScanError }: QRScannerProps
 
         if (isMounted) {
           setIsScanning(true);
+        } else {
+          // Si el componente se desmontó durante el inicio, detener inmediatamente
+          scannerInstance.stop().catch(() => {});
         }
       } catch (err: any) {
+        // Ignorar AbortError provocado por desinstalación/remoción de elemento de video
+        if (err?.name === 'AbortError' || err?.message?.includes('interrupted')) {
+          return;
+        }
         if (isMounted) {
           setIsScanning(false);
           setScanError('No se pudo acceder a la cámara. Revisa que no esté usada por otra app.');
@@ -134,13 +148,21 @@ export default function QRScanner({ onScanSuccess, onScanError }: QRScannerProps
       }
     };
 
-    startCamera();
+    // Pequeño timeout para permitir que el elemento DOM del contenedor esté 100% montado
+    const timer = setTimeout(() => {
+      startCamera();
+    }, 100);
 
     return () => {
       isMounted = false;
-      if (html5QrcodeRef.current) {
-        if (html5QrcodeRef.current.isScanning) {
-          html5QrcodeRef.current.stop().catch(() => {});
+      clearTimeout(timer);
+      if (scannerInstance) {
+        if (scannerInstance.isScanning) {
+          scannerInstance.stop().then(() => scannerInstance?.clear()).catch(() => {});
+        } else {
+          try {
+            scannerInstance.clear();
+          } catch (e) {}
         }
       }
     };
