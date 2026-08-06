@@ -758,7 +758,11 @@ function LocationPickerMapInline({
         mapInstance.current.remove();
       }
 
-      const map = L.map(mapRef.current).setView([-12.0464, -77.0428], 15);
+      const map = L.map(mapRef.current, {
+        zoomControl: true,
+        scrollWheelZoom: true,
+      }).setView([-12.0464, -77.0428], 15);
+
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         attribution: '&copy; OpenStreetMap contributors',
         maxZoom: 19,
@@ -766,12 +770,14 @@ function LocationPickerMapInline({
 
       mapInstance.current = map;
 
-      // Force recalculation of container size after DOM paint
-      setTimeout(() => {
-        if (mapInstance.current) {
-          mapInstance.current.invalidateSize();
-        }
-      }, 200);
+      // Invalidate size multiple times to ensure full tile rendering after DOM transitions
+      [50, 150, 400, 800].forEach((delay) => {
+        setTimeout(() => {
+          if (mapInstance.current) {
+            mapInstance.current.invalidateSize();
+          }
+        }, delay);
+      });
     }).catch(console.error);
 
     return () => {
@@ -800,9 +806,9 @@ function LocationPickerMapInline({
       const propMarker = L.marker([latitude, longitude], {
         icon: L.divIcon({
           className: '',
-          html: '<div style="background:#059669;color:white;border-radius:50%;width:30px;height:30px;display:flex;align-items:center;justify-content:center;font-size:16px;border:2px solid white;box-shadow:0 3px 6px rgba(0,0,0,0.4)">🏢</div>',
-          iconSize: [30, 30],
-          iconAnchor: [15, 15],
+          html: '<div style="background:#059669;color:white;border-radius:50%;width:32px;height:32px;display:flex;align-items:center;justify-content:center;font-size:16px;border:2px solid white;box-shadow:0 3px 6px rgba(0,0,0,0.4)">🏢</div>',
+          iconSize: [32, 32],
+          iconAnchor: [16, 16],
         }),
       }).addTo(map).bindPopup(`<b>Propiedad Principal</b><br/>Lat: ${latitude.toFixed(4)}, Lng: ${longitude.toFixed(4)}`);
       markersRef.current.push(propMarker);
@@ -815,9 +821,9 @@ function LocationPickerMapInline({
         const cpMarker = L.marker([cp.latitude, cp.longitude], {
           icon: L.divIcon({
             className: '',
-            html: '<div style="background:#2563eb;color:white;border-radius:50%;width:26px;height:26px;display:flex;align-items:center;justify-content:center;font-size:13px;border:2px solid white;box-shadow:0 3px 6px rgba(0,0,0,0.4)">📍</div>',
-            iconSize: [26, 26],
-            iconAnchor: [13, 13],
+            html: '<div style="background:#2563eb;color:white;border-radius:50%;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-size:14px;border:2px solid white;box-shadow:0 3px 6px rgba(0,0,0,0.4)">📍</div>',
+            iconSize: [28, 28],
+            iconAnchor: [14, 14],
           }),
         }).addTo(map).bindPopup(`<b>${cp.name}</b><br/>Código: ${cp.code}`);
         cpMarker.on('click', () => onCheckpointClick?.(cp));
@@ -827,21 +833,24 @@ function LocationPickerMapInline({
     });
 
     // Center map on property or fit all markers
-    setTimeout(() => {
-      map.invalidateSize();
-      if (bounds.length > 1) {
-        map.fitBounds(bounds, { padding: [40, 40] });
-      } else if (bounds.length === 1) {
-        map.setView(bounds[0], 16);
-      } else {
-        const defaultLat = latitude ?? -12.0464;
-        const defaultLng = longitude ?? -77.0428;
-        map.setView([defaultLat, defaultLng], 15);
-      }
-    }, 100);
+    [100, 300].forEach((delay) => {
+      setTimeout(() => {
+        if (!mapInstance.current) return;
+        mapInstance.current.invalidateSize();
+        if (bounds.length > 1) {
+          mapInstance.current.fitBounds(bounds, { padding: [40, 40] });
+        } else if (bounds.length === 1) {
+          mapInstance.current.setView(bounds[0], 16);
+        } else {
+          const defaultLat = latitude ?? -12.0464;
+          const defaultLng = longitude ?? -77.0428;
+          mapInstance.current.setView([defaultLat, defaultLng], 15);
+        }
+      }, delay);
+    });
   }, [latitude, longitude, checkpoints, onCheckpointClick]);
 
-  return <div ref={mapRef} style={{ width: '100%', height: '100%', borderRadius: '0.75rem' }} />;
+  return <div ref={mapRef} className="w-full h-full rounded-xl border border-slate-200" />;
 }
 
 // ─── Property Form ───────────────────────────────────────────────────────────
