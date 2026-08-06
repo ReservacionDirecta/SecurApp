@@ -22,7 +22,7 @@ interface GuardSummary {
   email: string;
   isOnDuty: boolean;
   lastKnownLocation: { latitude: number; longitude: number } | null;
-  lastKnownLocationTime: string | null;
+  lastKnownLocationTime: Date | string | null;
 }
 
 interface GuardDetail {
@@ -30,15 +30,15 @@ interface GuardDetail {
   name: string;
   email: string;
   role: string;
-  createdAt: string;
+  createdAt: Date | string;
   shifts: Array<{
     id: string;
-    startTime: string;
-    endTime: string | null;
+    startTime: Date | string;
+    endTime: Date | string | null;
     status: string;
     patrolLogs: Array<{
       id: string;
-      scannedAt: string;
+      scannedAt: Date | string;
       latitude: number;
       longitude: number;
       checkpoint: { name: string };
@@ -46,7 +46,7 @@ interface GuardDetail {
   }>;
   patrolLogs: Array<{
     id: string;
-    scannedAt: string;
+    scannedAt: Date | string;
     latitude: number;
     longitude: number;
     checkpoint: { name: string; code: string };
@@ -55,12 +55,12 @@ interface GuardDetail {
     id: string;
     title: string;
     severity: string;
-    createdAt: string;
+    createdAt: Date | string;
   }>;
   assetLogs: Array<{
     id: string;
     action: string;
-    createdAt: string;
+    createdAt: Date | string;
     asset: { name: string; serialNumber: string };
   }>;
 }
@@ -73,7 +73,7 @@ interface Incident {
   latitude: number | null;
   longitude: number | null;
   imageUrl: string | null;
-  createdAt: string;
+  createdAt: Date | string;
   user: { name: string; email: string };
 }
 
@@ -83,11 +83,11 @@ interface Asset {
   serialNumber: string;
   category: string;
   status: string;
-  createdAt: string;
+  createdAt: Date | string;
   assetLogs: Array<{
     id: string;
     action: string;
-    createdAt: string;
+    createdAt: Date | string;
     user: { name: string };
   }>;
 }
@@ -98,14 +98,14 @@ interface Checkpoint {
   name: string;
   latitude: number | null;
   longitude: number | null;
-  createdAt: string;
-  patrolLogs: Array<{ scannedAt: string }>;
+  createdAt: Date | string;
+  patrolLogs: Array<{ scannedAt: Date | string }>;
 }
 
 interface Shift {
   id: string;
-  startTime: string;
-  endTime: string | null;
+  startTime: Date | string;
+  endTime: Date | string | null;
   status: string;
   user: { name: string; email: string };
   patrolLogs: Array<{ checkpoint: { name: string } }>;
@@ -258,7 +258,7 @@ export default function AdminPage() {
   const viewGuardProfile = async (guardId: string) => {
     setLoadingGuard(true);
     const r = await getGuardDetailsAction(guardId);
-    if (r.success) setSelectedGuard(r.guard);
+    if (r.success && r.guard) setSelectedGuard(r.guard);
     setLoadingGuard(false);
   };
 

@@ -282,7 +282,7 @@ export async function getGuardDetailsAction(guardId: string) {
     const guard = await db.user.findUnique({
       where: { id: guardId, role: 'GUARD' },
       include: {
-        shifts: { orderBy: { startTime: 'desc' }, take: 10 },
+        shifts: { orderBy: { startTime: 'desc' }, take: 10, include: { patrolLogs: { include: { checkpoint: true } } } },
         patrolLogs: { orderBy: { scannedAt: 'desc' }, take: 20, include: { checkpoint: true } },
         incidents: { orderBy: { createdAt: 'desc' }, take: 20 },
         assetLogs: { orderBy: { createdAt: 'desc' }, take: 20, include: { asset: true } },

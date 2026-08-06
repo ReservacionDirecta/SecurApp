@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import { Shield, QrCode, PenTool, AlertTriangle, CheckCircle, MapPin, Loader2, PackageCheck, Camera, LogOut } from 'lucide-react';
 
 export default function GuardDashboard() {
+  const router = useRouter();
   const [activeTab, setActiveTab] = useState<'patrol' | 'signature' | 'incident'>('patrol');
   const [statusMessage, setStatusMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const [location, setLocation] = useState<{ lat: number; lng: number } | null>(null);
@@ -25,6 +26,9 @@ export default function GuardDashboard() {
   const [assetSerial, setAssetSerial] = useState('EQUIPO-RADIO-01');
   const [transferType, setTransferType] = useState<'CHECK_OUT' | 'CHECK_IN'>('CHECK_OUT');
 
+  // Turno activo
+  const [activeShift, setActiveShift] = useState<{ id: string; startTime: string } | null>(null);
+
   // Fetch current user on mount
   useEffect(() => {
     const fetchCurrentUser = async () => {
@@ -40,6 +44,32 @@ export default function GuardDashboard() {
 
     fetchCurrentUser();
   }, []);
+
+  // Fetch active shift on mount and after scan
+  useEffect(() => {
+    if (!currentUser) return;
+    // We'll detect active shift from the first patrol scan (auto-created by logPatrolScanAction)
+    // For now, we check if there's an active shift via a simple indicator
+    // The shift gets created on first QR scan
+  }, [currentUser]);
+
+  // Logout handler
+  const handleLogout = async () => {
+    await logoutAction();
+    router.push('/login');
+  };
+
+  // End shift handler
+  const handleEndShift = async () => {
+    if (!currentUser) return;
+    const r = await endShiftAction(currentUser.id);
+    if (r.success) {
+      setActiveShift(null);
+      setStatusMessage({ text: 'Turno finalizado correctamente.', type: 'success' });
+    } else {
+      setStatusMessage({ text: r.error || 'Error al finalizar turno', type: 'error' });
+    }
+  };
 
   // Función robusta para capturar GPS
   const captureGPS = useCallback((silent = false) => {
@@ -93,6 +123,10 @@ export default function GuardDashboard() {
     setIsPending(false);
     if (res.success) {
       setStatusMessage({ text: `Rondín registrado: ${res.checkpointName}`, type: 'success' });
+      // Set active shift indicator (shift was created/exists)
+      if (res.log?.shiftId) {
+        setActiveShift({ id: res.log.shiftId, startTime: new Date().toISOString() });
+      }
     } else {
       setStatusMessage({ text: `Error: ${res.error}`, type: 'error' });
     }
@@ -129,6 +163,7 @@ export default function GuardDashboard() {
       severity,
       latitude: location?.lat,
       longitude: location?.lng,
+      imageBase64: photoPreview || undefined,
     });
 
     setIsPending(false);
@@ -169,10 +204,27 @@ export default function GuardDashboard() {
           <Shield className="w-6 h-6 text-emerald-400" />
           <span className="font-bold text-lg tracking-wide text-white">SecurApp</span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-3">
+          {activeShift && (
+            <span className="bg-green-500/10 text-green-400 text-xs px-2.5 py-1 rounded-full border border-green-500/20 font-medium animate-pulse">
+              Turno Activo
+            </span>
+          )}
           <span className="bg-emerald-500/10 text-emerald-400 text-xs px-2.5 py-1 rounded-full border border-emerald-500/20 font-medium">
-            Guardia: {currentUser.name} ({currentUser.role})
+            {currentUser.name} ({currentUser.role})
           </span>
+          <button
+            onClick={handleEndShift}
+            className="text-xs bg-slate-800 hover:bg-slate-700 text-sky-400 px-3 py-1.5 rounded-lg border border-slate-700 font-medium transition"
+          >
+            Fin Turno
+          </button>
+          <button
+            onClick={handleLogout}
+            className="text-xs bg-slate-800 hover:bg-red-900/50 text-red-400 px-3 py-1.5 rounded-lg border border-slate-700 font-medium transition"
+          >
+            <LogOut className="w-3 h-3 inline mr-1" />Salir
+          </button>
         </div>
       </header>
 
