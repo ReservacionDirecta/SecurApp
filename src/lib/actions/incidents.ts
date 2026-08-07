@@ -3,6 +3,7 @@
 import { db } from '@/lib/db';
 import { revalidatePath } from 'next/cache';
 import { getUserById } from './auth';
+import { delCachePattern, publishEvent } from '@/lib/redis';
 
 export async function createIncidentAction(data: {
   userId: string;
@@ -27,6 +28,15 @@ export async function createIncidentAction(data: {
         longitude: data.longitude,
         imageUrl,
       },
+    });
+
+    await delCachePattern('dashboard:*');
+    await publishEvent('INCIDENT_REPORTED', {
+      id: incident.id,
+      title: incident.title,
+      severity: incident.severity,
+      user: { id: user.id, name: user.name },
+      createdAt: incident.createdAt,
     });
 
     revalidatePath('/admin');
@@ -70,6 +80,7 @@ export async function reviewIncidentAction(id: string, reviewNotes: string) {
       where: { id },
       data: { reviewed: true, reviewNotes, reviewedAt: new Date() },
     });
+    await delCachePattern('dashboard:*');
     revalidatePath('/admin');
     return { success: true, incident };
   } catch (error: unknown) {
@@ -84,6 +95,7 @@ export async function unreviewIncidentAction(id: string) {
       where: { id },
       data: { reviewed: false, reviewNotes: null, reviewedAt: null },
     });
+    await delCachePattern('dashboard:*');
     revalidatePath('/admin');
     return { success: true, incident };
   } catch (error: unknown) {

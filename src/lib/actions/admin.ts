@@ -3,8 +3,15 @@
 import { db } from '@/lib/db';
 import { revalidatePath } from 'next/cache';
 import { hashPassword } from '@/lib/auth';
+import { getCache, setCache, delCachePattern } from '@/lib/redis';
 
 export async function getAdminDashboardData() {
+  const cacheKey = 'dashboard:stats';
+  const cached = await getCache<any>(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
   try {
     const [
       activeGuardsCount,
@@ -30,7 +37,7 @@ export async function getAdminDashboardData() {
       }),
     ]);
 
-    return {
+    const result = {
       activeGuardsCount,
       completedShiftsCount,
       openIncidentsCount,
@@ -38,6 +45,9 @@ export async function getAdminDashboardData() {
       recentPatrolLogs,
       recentIncidents,
     };
+
+    await setCache(cacheKey, result, 30); // Cache 30 segundos
+    return result;
   } catch (_error: unknown) {
     return {
       activeGuardsCount: 0,
@@ -74,6 +84,12 @@ export async function getGuardDetailsAction(guardId: string) {
 }
 
 export async function getGuardsWithStatus() {
+  const cacheKey = 'guards:status';
+  const cached = await getCache<any>(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
   try {
     const guards = await db.user.findMany({
       include: {
@@ -82,7 +98,7 @@ export async function getGuardsWithStatus() {
       },
     });
 
-    const result = guards.map((g) => ({
+    const resultGuards = guards.map((g) => ({
       id: g.id,
       name: g.name,
       email: g.email,
@@ -95,7 +111,9 @@ export async function getGuardsWithStatus() {
       lastKnownLocationTime: g.patrolLogs[0]?.scannedAt ?? null,
     }));
 
-    return { success: true, guards: result };
+    const response = { success: true, guards: resultGuards };
+    await setCache(cacheKey, response, 15); // Cache 15 segundos
+    return response;
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Error al obtener guardias';
     return {
@@ -107,12 +125,20 @@ export async function getGuardsWithStatus() {
 }
 
 export async function getPropertiesAction() {
+  const cacheKey = 'properties:all';
+  const cached = await getCache<any>(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
   try {
     const properties = await db.property.findMany({
       orderBy: { createdAt: 'desc' },
       include: { checkpoints: { orderBy: { createdAt: 'desc' } } },
     });
-    return { success: true, properties };
+    const response = { success: true, properties };
+    await setCache(cacheKey, response, 600); // 10 minutos
+    return response;
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Error al obtener propiedades';
     return { success: false, error: message, properties: [] };
@@ -142,6 +168,7 @@ export async function createPropertyAction(data: {
 }) {
   try {
     const property = await db.property.create({ data });
+    await delCachePattern('properties:*');
     revalidatePath('/admin');
     return { success: true, property };
   } catch (error: unknown) {
@@ -159,6 +186,7 @@ export async function updatePropertyAction(id: string, data: {
 }) {
   try {
     const property = await db.property.update({ where: { id }, data });
+    await delCachePattern('properties:*');
     revalidatePath('/admin');
     return { success: true, property };
   } catch (error: unknown) {
@@ -171,6 +199,8 @@ export async function deletePropertyAction(id: string) {
   try {
     await db.checkpoint.updateMany({ where: { propertyId: id }, data: { propertyId: null } });
     await db.property.delete({ where: { id } });
+    await delCachePattern('properties:*');
+    await delCachePattern('checkpoints:*');
     revalidatePath('/admin');
     return { success: true };
   } catch (error: unknown) {
@@ -180,12 +210,20 @@ export async function deletePropertyAction(id: string) {
 }
 
 export async function getCheckpointsAction() {
+  const cacheKey = 'checkpoints:all';
+  const cached = await getCache<any>(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
   try {
     const checkpoints = await db.checkpoint.findMany({
       orderBy: { createdAt: 'desc' },
       include: { patrolLogs: { orderBy: { scannedAt: 'desc' }, take: 1 } },
     });
-    return { success: true, checkpoints };
+    const response = { success: true, checkpoints };
+    await setCache(cacheKey, response, 600); // 10 minutos
+    return response;
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Error al obtener checkpoints';
     return { success: false, error: message, checkpoints: [] };
@@ -204,6 +242,8 @@ export async function createCheckpointAction(data: {
     const existing = await db.checkpoint.findUnique({ where: { code: data.code } });
     if (existing) return { success: false, error: 'Ya existe un checkpoint con ese código' };
     const checkpoint = await db.checkpoint.create({ data });
+    await delCachePattern('checkpoints:*');
+    await delCachePattern('properties:*');
     revalidatePath('/admin');
     return { success: true, checkpoint };
   } catch (error: unknown) {
@@ -226,6 +266,8 @@ export async function updateCheckpointAction(id: string, data: {
       if (existing) return { success: false, error: 'Ya existe otro checkpoint con ese código' };
     }
     const checkpoint = await db.checkpoint.update({ where: { id }, data });
+    await delCachePattern('checkpoints:*');
+    await delCachePattern('properties:*');
     revalidatePath('/admin');
     return { success: true, checkpoint };
   } catch (error: unknown) {
@@ -237,6 +279,8 @@ export async function updateCheckpointAction(id: string, data: {
 export async function deleteCheckpointAction(id: string) {
   try {
     await db.checkpoint.delete({ where: { id } });
+    await delCachePattern('checkpoints:*');
+    await delCachePattern('properties:*');
     revalidatePath('/admin');
     return { success: true };
   } catch (error: unknown) {
@@ -251,6 +295,8 @@ export async function linkCheckpointToPropertyAction(checkpointId: string, prope
       where: { id: checkpointId },
       data: { propertyId },
     });
+    await delCachePattern('checkpoints:*');
+    await delCachePattern('properties:*');
     revalidatePath('/admin');
     return { success: true, checkpoint };
   } catch (error: unknown) {
@@ -281,6 +327,7 @@ export async function createGuardAction(data: {
         fotocheckUrl: data.fotocheckUrl || null,
       },
     });
+    await delCachePattern('guards:*');
     revalidatePath('/admin');
     return { success: true, user };
   } catch (error: unknown) {
@@ -317,6 +364,7 @@ export async function updateGuardAction(id: string, data: {
     if (data.fotocheckUrl !== undefined) updateData.fotocheckUrl = data.fotocheckUrl || null;
     if (data.password) updateData.passwordHash = await hashPassword(data.password);
     const user = await db.user.update({ where: { id }, data: updateData });
+    await delCachePattern('guards:*');
     revalidatePath('/admin');
     return { success: true, user };
   } catch (error: unknown) {
@@ -328,6 +376,7 @@ export async function updateGuardAction(id: string, data: {
 export async function deleteGuardAction(id: string) {
   try {
     await db.user.delete({ where: { id } });
+    await delCachePattern('guards:*');
     revalidatePath('/admin');
     return { success: true };
   } catch (error: unknown) {
@@ -367,5 +416,29 @@ export async function getRecentActivityAction(since?: string) {
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : 'Error al obtener actividad';
     return { success: false, error: message, activity: [] };
+  }
+}
+
+/**
+ * Precarga (Warmup) de datos esenciales en caché Redis
+ */
+export async function warmupCache(): Promise<{ success: boolean; warmedKeys: string[] }> {
+  const warmedKeys: string[] = [];
+  try {
+    await getAdminDashboardData();
+    warmedKeys.push('dashboard:stats');
+
+    await getGuardsWithStatus();
+    warmedKeys.push('guards:status');
+
+    await getPropertiesAction();
+    warmedKeys.push('properties:all');
+
+    await getCheckpointsAction();
+    warmedKeys.push('checkpoints:all');
+
+    return { success: true, warmedKeys };
+  } catch (error: unknown) {
+    return { success: false, warmedKeys };
   }
 }

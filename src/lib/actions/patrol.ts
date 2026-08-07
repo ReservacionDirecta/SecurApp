@@ -3,6 +3,7 @@
 import { db } from '@/lib/db';
 import { revalidatePath } from 'next/cache';
 import { getUserById } from './auth';
+import { delCachePattern, publishEvent } from '@/lib/redis';
 
 export async function logPatrolScanAction(data: {
   userId: string;
@@ -51,6 +52,19 @@ export async function logPatrolScanAction(data: {
       },
     });
 
+    // Invalidar caché de estadísticas y estado de guardias
+    await delCachePattern('dashboard:*');
+    await delCachePattern('guards:*');
+
+    // Publicar evento en tiempo real
+    await publishEvent('SCAN_LOGGED', {
+      user: { id: user.id, name: user.name },
+      checkpoint: { id: checkpoint.id, name: checkpoint.name },
+      latitude: data.latitude,
+      longitude: data.longitude,
+      scannedAt: patrolLog.scannedAt,
+    });
+
     revalidatePath('/admin');
     revalidatePath('/guard');
     return { success: true, log: patrolLog, checkpointName: checkpoint.name };
@@ -81,6 +95,11 @@ export async function startShiftAction(userId: string) {
       return { success: false, error: 'Ya tienes un turno activo', shift: existing };
     }
     const shift = await db.shift.create({ data: { userId: user.id, status: 'ACTIVE' } });
+    
+    await delCachePattern('dashboard:*');
+    await delCachePattern('guards:*');
+    await publishEvent('SHIFT_CHANGED', { userId: user.id, action: 'START', shiftId: shift.id });
+
     revalidatePath('/admin');
     revalidatePath('/guard');
     return { success: true, shift };
@@ -105,6 +124,10 @@ export async function endShiftAction(userId: string) {
       where: { id: activeShift.id },
       data: { status: 'COMPLETED', endTime: new Date() },
     });
+
+    await delCachePattern('dashboard:*');
+    await delCachePattern('guards:*');
+    await publishEvent('SHIFT_CHANGED', { userId: user.id, action: 'END', shiftId: activeShift.id });
 
     revalidatePath('/admin');
     revalidatePath('/guard');

@@ -1298,12 +1298,12 @@ export default function AdminPage() {
     }
   }, [activeTab, guards]);
 
-  // ─── Notification polling + auto-refresh (every 10s) ────────────────────
+  // ─── Notification polling + Real-time SSE Stream ────────────────────
 
   useEffect(() => {
+    // 1. Polling de respaldo
     const interval = setInterval(async () => {
       try {
-        // 1. Fetch new activity
         const result = await getRecentActivityAction(lastCheckTime.current);
         if (result.success && result.activity && result.activity.length > 0) {
           const newNotifs: Notification[] = result.activity.map((a: any) => ({
@@ -1315,19 +1315,37 @@ export default function AdminPage() {
           setNotifications((prev) => [...newNotifs, ...prev].slice(0, 20));
           setUnreadCount((prev) => prev + newNotifs.length);
           setToast({ message: newNotifs[0].text, visible: true, type: newNotifs[0].type });
-          // Also refresh current tab data when new activity arrives
           await refreshTabData();
         }
         lastCheckTime.current = new Date().toISOString();
-
-        // 2. Auto-refresh current tab data (even without new notifications)
         await refreshTabData();
       } catch (e) {
-        // Silently fail polling
+        // Fallback silencioso
       }
     }, 10000);
 
-    return () => clearInterval(interval);
+    // 2. Conexión SSE en tiempo real para actualizaciones instantáneas sin espera
+    let eventSource: EventSource | null = null;
+    try {
+      eventSource = new EventSource('/api/realtime/stream');
+      
+      const handleRealtimeEvent = () => {
+        refreshTabData();
+      };
+
+      eventSource.addEventListener('SCAN_LOGGED', handleRealtimeEvent);
+      eventSource.addEventListener('INCIDENT_REPORTED', handleRealtimeEvent);
+      eventSource.addEventListener('SHIFT_CHANGED', handleRealtimeEvent);
+    } catch (_err) {
+      // Ignorar si EventSource no está disponible
+    }
+
+    return () => {
+      clearInterval(interval);
+      if (eventSource) {
+        eventSource.close();
+      }
+    };
   }, []);
 
   // ─── Handlers ────────────────────────────────────────────────────────────
